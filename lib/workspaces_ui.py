@@ -1,16 +1,87 @@
 # pimux-managed: interactive multi-server tmux workspace.
 import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+import fcntl
+import socket
+import sqlite3
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from rich.console import Group
+from rich.console import Console, Group
 from rich.text import Text
 
 from gpu_ui import TITLE_STYLE, edit_line, input_field, key_hints, run_screen, screen, tr
 from hosts import safe_text
-from ssh_discovery import discover, profile
+from ssh_discovery import discover, inspected_configuration, profile
 from workspace_connection import Workspace
+
+
+def measure(host):
+    address, port = host.get('address'), host.get('port', 22)
+    if host.get('ssh_config'):
+        with TemporaryDirectory() as directory:
+            config, _ = inspected_configuration(host['ssh_config'], directory)
+            result = subprocess.run(
+                ['ssh', '-G', '-F', config, '--', host['alias']], capture_output=True,
+                text=True, timeout=3, check=True)
+            options = dict(line.split(' ', 1) for line in result.stdout.splitlines() if ' ' in line)
+            if any(options.get(key, 'none') != 'none' for key in ('proxyjump', 'proxycommand')):
+                return 'proxy', None
+            address, port = options['hostname'], int(options['port'])
+    # Resolve first so the displayed duration excludes name resolution.
+    endpoints = socket.getaddrinfo(address, port, type=socket.SOCK_STREAM)
+    if not endpoints:
+        return 'unavailable', None
+    family, kind, proto, _, target = endpoints[0]
+    with socket.socket(family, kind, proto) as client:
+        client.settimeout(2)
+        start = time.monotonic()
+        client.connect(target)
+        return 'ok', max(1, round((time.monotonic() - start) * 1000))
+
+
+def probe(host):
+    state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'pimux'
+    state.mkdir(parents=True, exist_ok=True)
+    with (state / 'latency.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 'pending', None
+        return cached_probe(state, host)
+
+
+def cached_probe(state, host):
+    db = sqlite3.connect(state / 'latency.sqlite3', timeout=1)
+    try:
+        db.execute('CREATE TABLE IF NOT EXISTS probes (host TEXT PRIMARY KEY, started REAL, status TEXT, ms INTEGER)')
+        db.execute('BEGIN IMMEDIATE')
+        now = time.time()
+        key = host['host_id']
+        row = db.execute('SELECT started, status, ms FROM probes WHERE host=?', (key,)).fetchone()
+        if row and 0 <= now - row[0] < 300:
+            return (row[1] or 'unavailable'), row[2]
+        last, = db.execute('SELECT MAX(started) FROM probes').fetchone()
+        if last is not None and 0 <= now - last < 2:
+            return 'pending', None
+        db.execute('INSERT OR REPLACE INTO probes VALUES (?, ?, NULL, NULL)', (key, now))
+        db.commit()
+        try:
+            status, ms = measure(host)
+        except (TimeoutError, subprocess.TimeoutExpired):
+            status, ms = 'timeout', None
+        except ConnectionRefusedError:
+            status, ms = 'refused', None
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            status, ms = 'unavailable', None
+        db.execute('UPDATE probes SET status=?, ms=? WHERE host=? AND started=?', (status, ms, key, now))
+        db.commit()
+        return status, ms
+    finally:
+        db.close()
 
 
 class Dashboard:
@@ -21,8 +92,24 @@ class Dashboard:
         self.expanded = set()
         self.jobs = {}
         self.workers = ThreadPoolExecutor(max_workers=4)
+        self.probes = ThreadPoolExecutor(max_workers=1)
+        self.probe_job = None
+        self.probe_due = 0
+        self.visible_hosts = []
+        self.latencies = {}
         self.next_refresh = 0
+        state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state')
+        self.last_host_file = state / 'pimux' / 'last-remote-host'
         self.selected = None
+        try:
+            last = self.last_host_file.read_text().strip()
+            if last in self.links:
+                self.selected = (last, '', '', '')
+        except (OSError, UnicodeError):
+            pass
+        self.search_origin = None
+        self.editing = self.details = False
+        self.query, self.query_cursor = '', 0
         self.offset, self.page = 0, 1
         self.pending = self.prompt = None
         self.value, self.cursor = '', 0
@@ -30,6 +117,7 @@ class Dashboard:
                                   if note != 'pattern_or_negation_not_a_target')
 
     def close(self):
+        self.probes.shutdown(wait=False, cancel_futures=True)
         for task in self.jobs.values():
             task.cancel()
         self.workers.shutdown(wait=True, cancel_futures=True)
@@ -38,6 +126,22 @@ class Dashboard:
 
     def refresh(self, force=False):
         now = time.monotonic()
+        if self.probe_job:
+            hid, future = self.probe_job
+            if future.done():
+                self.probe_job = None
+                try:
+                    status, ms = future.result()
+                except (OSError, sqlite3.Error):
+                    status, ms = 'unavailable', None
+                if status != 'pending':
+                    self.latencies[hid] = status, ms, now
+        if not self.probe_job and now >= self.probe_due and not self.prompt:
+            for hid in self.visible_hosts:
+                if hid not in self.latencies or now - self.latencies[hid][2] >= 300:
+                    self.probe_job = hid, self.probes.submit(probe, self.links[hid].host)
+                    self.probe_due = now + 2
+                    break
         for hid, future in list(self.jobs.items()):
             if future.done():
                 del self.jobs[hid]
@@ -64,6 +168,8 @@ class Dashboard:
         rows = []
         for hid, link in self.links.items():
             name = safe_text(link.host['name'])
+            if self.query.casefold() not in name.casefold():
+                continue
             tree = self.trees.get(hid)
             label = name
             if tree:
@@ -128,6 +234,26 @@ class Dashboard:
             elif action == 'create':
                 self.value, self.cursor = edit_line(self.value, self.cursor, key_name)
             return False
+        if self.search_origin is not None and key_name == 'KEY_ESCAPE':
+            self.selected, self.offset = self.search_origin
+            self.search_origin = None
+            self.editing = False
+            self.query, self.query_cursor = '', 0
+            return False
+        if self.editing:
+            if key_name not in {'KEY_UP', 'KEY_DOWN', 'KEY_PGUP', 'KEY_PGDOWN', 'KEY_ENTER', 'MOUSE_LEFT', 'MOUSE_SCROLL_UP', 'MOUSE_SCROLL_DOWN'}:
+                self.query, self.query_cursor = edit_line(self.query, self.query_cursor, key_name)
+                return False
+            if key_name in {'KEY_ENTER', 'MOUSE_LEFT'} and self.rows():
+                self.editing = False
+        elif key_name == '/':
+            if self.search_origin is None:
+                self.search_origin = (self.selected, self.offset)
+            self.editing = True
+            return False
+        elif key_name == 'i':
+            self.details = not self.details
+            return False
         if key_name in {'q', 'KEY_ESCAPE'}:
             return True
         rows = self.rows()
@@ -153,6 +279,11 @@ class Dashboard:
                 return self.start('connect', self.selected)
             if sid:
                 return self.start('attach', self.selected)
+            sessions = self.trees[hid]['sessions']
+            if sessions:
+                self.selected = (hid, sessions[0]['id'], '', '')
+                return False
+            return self.start('create', self.selected)
         elif key_name == 'd' and not sid and hid in self.trees:
             return self.start('disconnect', self.selected)
         elif key_name == 'n' and hid in self.trees:
@@ -182,9 +313,24 @@ class Dashboard:
                 self.trees.pop(hid, None)
             elif action == 'connect':
                 if tty:
-                    print(tr('Connecting to ', '正在连接 ') + safe_text(link.host['name']), flush=True)
-                self.trees[hid] = link.open(tty)
+                    terminal = Console()
+                    self.message = tr('Connecting to ', '正在连接 ') + safe_text(link.host['name']) + '…'
+                    with terminal.screen():
+                        terminal.print(self.render(terminal.width, max(4, terminal.height - 3)))
+                        self.trees[hid] = link.open(tty)
+                else:
+                    self.trees[hid] = link.open(None)
                 self.errors.pop(hid, None)
+                sessions = self.trees[hid]['sessions']
+                if sessions:
+                    self.selected = (hid, sessions[0]['id'], '', '')
+                try:
+                    self.last_host_file.parent.mkdir(parents=True, exist_ok=True)
+                    with NamedTemporaryFile('w', dir=self.last_host_file.parent, delete=False) as saved:
+                        saved.write(hid)
+                    os.replace(saved.name, self.last_host_file)
+                except OSError:
+                    pass
             else:
                 operation = 'split' if action in {'horizontal', 'vertical'} else action
                 result = link.run(operation, instance=instance, target=[sid, wid, pane], name=self.value, direction=action)
@@ -206,6 +352,7 @@ class Dashboard:
             link.close()
             self.trees.pop(hid, None)
             self.errors[hid] = self.message
+            self.message = ''
         self.next_refresh = time.monotonic() + 5
 
     def render(self, width, height):
@@ -215,17 +362,35 @@ class Dashboard:
         self.offset = max(0, min(self.offset, index, len(rows) - self.page))
         self.offset = max(self.offset, index - self.page + 1)
         heading = Text(tr('Remote servers', '远程服务器'), style=TITLE_STYLE, no_wrap=True, overflow='ellipsis')
-        heading.append(f'  {len(self.links)}', style='dim')
-        body = [heading, Text('')]
-        for key, label in rows[self.offset:self.offset + self.page]:
+        if self.search_origin is None:
+            heading.append(f'  {len(self.links)}', style='dim')
+        search_line = Text('')
+        if self.search_origin is not None:
+            matches = sum(not key[1] for key, _ in rows)
+            heading.append(f'  ({matches}/{len(self.links)})', style='dim')
+            search_line = input_field(self.query, self.query_cursor, width) if self.editing else Text('/ ' + self.query, no_wrap=True)
+        body = [heading, search_line]
+        visible = rows[self.offset:self.offset + self.page]
+        self.visible_hosts = [key[0] for key, _ in visible if not key[1]]
+        for key, label in visible:
             line = Text(('▌ ' if self.selected == key else '  ') + label,
                         style='reverse' if self.selected == key else '', no_wrap=True, overflow='ellipsis')
+            if not key[1]:
+                status, ms, _ = self.latencies.get(key[0], ('pending', None, 0))
+                states = {'pending': '…', 'timeout': tr('timeout', '超时'), 'refused': tr('refused', '端口拒绝'),
+                          'proxy': tr('via proxy', '经代理'), 'unavailable': tr('unmeasured', '未测得')}
+                value = f'{ms} ms' if status == 'ok' else states[status]
+                line.truncate(max(1, width - Text(value).cell_len - 2), overflow='ellipsis', pad=True)
+                line.append('  ' + value)
+            line.truncate(max(1, width), overflow='ellipsis', pad=True)
             body.append(line)
-        if not rows:
+        if not rows and self.query:
+            body.append(Text(tr('No matching servers', '没有匹配的服务器')))
+        elif not rows:
             body.append(Text(tr('No hosts. Add an SSH alias or use pimux hosts add.',
                                 '暂无服务器。请配置 SSH 别名或使用 pimux hosts add。')))
         feedback = Text(self.message) if self.message else None
-        if self.selected and not feedback:
+        if rows and self.selected and not feedback:
             hid = self.selected[0]
             host = self.links[hid].host
             config = host.get('ssh_config')
@@ -234,7 +399,8 @@ class Dashboard:
                 if config.startswith(home_prefix):
                     config = '~/' + config[len(home_prefix):]
             detail = self.errors.get(hid) or (tr('Config', '配置') + '  ' + config if config else host.get('address', ''))
-            feedback = Text(safe_text(detail), style='dim', no_wrap=True, overflow='ellipsis')
+            if self.details or hid in self.errors:
+                feedback = Text(safe_text(detail), style='dim', no_wrap=True, overflow='ellipsis')
         if self.prompt:
             if self.prompt[0] == 'create':
                 feedback = Group(feedback, input_field(self.value, self.cursor, width))
@@ -243,18 +409,22 @@ class Dashboard:
                 hints = [('y', tr('confirm close', '确认关闭')), ('Esc', tr('cancel', '取消'))]
         else:
             hints = [('↑↓', tr('select', '选择'))]
-            if self.selected:
+            if self.selected and rows:
                 hid, sid, _, pane = self.selected
                 if hid not in self.trees:
                     hints.append(('Enter', tr('connect', '连接')))
                 else:
                     if not sid:
-                        hints.append(('d', tr('disconnect', '断开连接')))
+                        action = tr('sessions', '会话') if self.trees[hid]['sessions'] else tr('new session', '新建会话')
+                        hints.extend([('Enter', action), ('d', tr('disconnect', '断开连接'))])
                     if sid:
                         hints += [('Enter', tr('attach', '进入')), ('←→', tr('panes', '分屏列表'))]
                         hints += ([('v/-', tr('split', '分屏'))] if pane else [('x', tr('close', '关闭'))])
                     hints += [('n', tr('new session', '新建会话')), ('r', tr('refresh', '刷新'))]
-            hints.append(('q', tr('back', '返回')))
+            if self.search_origin is not None:
+                hints.append(('Esc', tr('clear search', '清除搜索')))
+            if not self.editing:
+                hints.extend([('/', tr('search', '搜索')), ('i', tr('details', '详情')), ('q', tr('back', '返回'))])
         return screen(Group(*body), key_hints(hints), width, height, message=feedback)
 
 
