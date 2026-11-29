@@ -278,6 +278,7 @@ def server(tmp_path):
     socket_home = tempfile.TemporaryDirectory(prefix="pimux-test-", dir="/tmp")
     socket_dir = Path(socket_home.name)
     env = {k: v for k, v in os.environ.items() if k not in {"TMUX", "TMUX_PANE"}}
+    env["PIMUX_HOME_VIEW"] = "local"  # This fixture exercises the local session manager.
     env["TMUX_TMPDIR"] = str(socket_dir)
     env["TERM"] = "xterm-256color"
     env["PIMUX_RUNTIME_FILE"] = str(tmp_path / "runtime.conf")
