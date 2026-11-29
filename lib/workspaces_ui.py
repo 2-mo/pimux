@@ -26,7 +26,8 @@ class Dashboard:
         self.offset, self.page = 0, 1
         self.pending = self.prompt = None
         self.value, self.cursor = '', 0
-        self.message = ' · '.join(safe_text(note) for note in notes)
+        self.message = ' · '.join(safe_text(note) for note in dict.fromkeys(notes)
+                                  if note != 'pattern_or_negation_not_a_target')
 
     def close(self):
         for task in self.jobs.values():
@@ -63,11 +64,13 @@ class Dashboard:
         rows = []
         for hid, link in self.links.items():
             name = safe_text(link.host['name'])
-            address = safe_text(link.host.get('ssh_config') or link.host['address'])
             tree = self.trees.get(hid)
-            detail = (tr('connected', '已连接') if tree else
-                      self.errors.get(hid, tr('Enter to connect', '按 Enter 连接')))
-            rows.append(((hid, '', '', ''), f'{name}  ·  {address}  ·  {detail}'))
+            label = name
+            if tree:
+                label += '  ·  ' + tr('connected', '已连接')
+            elif hid in self.errors:
+                label += '  ·  ' + tr('connection error', '连接异常')
+            rows.append(((hid, '', '', ''), label))
             if not tree:
                 continue
             for session in tree['sessions']:
@@ -208,10 +211,12 @@ class Dashboard:
     def render(self, width, height):
         rows = self.rows()
         index = self.position(rows)
-        self.page = max(1, height - (6 if self.prompt or self.message else 3))
+        self.page = max(1, height - (5 if self.prompt or self.message else 4))
         self.offset = max(0, min(self.offset, index, len(rows) - self.page))
         self.offset = max(self.offset, index - self.page + 1)
-        body = [Text(tr('Remote servers', '远程服务器'), style=TITLE_STYLE), Text('')]
+        heading = Text(tr('Remote servers', '远程服务器'), style=TITLE_STYLE, no_wrap=True, overflow='ellipsis')
+        heading.append(f'  {len(self.links)}', style='dim')
+        body = [heading, Text('')]
         for key, label in rows[self.offset:self.offset + self.page]:
             line = Text(('▌ ' if self.selected == key else '  ') + label,
                         style='reverse' if self.selected == key else '', no_wrap=True, overflow='ellipsis')
@@ -220,6 +225,16 @@ class Dashboard:
             body.append(Text(tr('No hosts. Add an SSH alias or use pimux hosts add.',
                                 '暂无服务器。请配置 SSH 别名或使用 pimux hosts add。')))
         feedback = Text(self.message) if self.message else None
+        if self.selected and not feedback:
+            hid = self.selected[0]
+            host = self.links[hid].host
+            config = host.get('ssh_config')
+            if config:
+                home_prefix = os.path.expanduser('~') + '/'
+                if config.startswith(home_prefix):
+                    config = '~/' + config[len(home_prefix):]
+            detail = self.errors.get(hid) or (tr('Config', '配置') + '  ' + config if config else host.get('address', ''))
+            feedback = Text(safe_text(detail), style='dim', no_wrap=True, overflow='ellipsis')
         if self.prompt:
             if self.prompt[0] == 'create':
                 feedback = Group(feedback, input_field(self.value, self.cursor, width))
