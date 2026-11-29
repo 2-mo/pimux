@@ -16,16 +16,14 @@ On Debian/Ubuntu, missing tmux and terminal dependencies are installed automatic
 
 ## Install · macOS beta
 
-PiMux **1.0.0-beta.2** is a prerelease for Apple silicon on macOS 15 or newer. Linux **v0.11.0** remains the stable/latest release; the Linux installer above does not install the Mac beta.
+For the latest multi-server manager on an Apple silicon Mac with macOS 15+ and Homebrew, run
 
 ```sh
-brew tap 2-mo/pimux https://github.com/2-mo/pimux
-brew trust --formula 2-mo/pimux/pimux-preview
-brew install 2-mo/pimux/pimux-preview
-pimux
+wget -O install-pimux.sh https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh
+bash install-pimux.sh
 ```
 
-The [Mac beta](docs/macos.md) provides a native local terminal and local inspectors, plus experimental [multi-server CLI snapshots](docs/hosts.md) using discovered VS Code/OpenSSH aliases. Public-key setup requires explicit confirmation. The current source checkout also includes an interactive [remote server manager](docs/hosts.md) under **Network → Remote servers** (`pimux hosts manage`). Intel Macs are not validated.
+The installer opens the remote server manager. Run the same commands to update from `main`. The [Mac guide](docs/macos.md) also covers the packaged Homebrew beta.
 
 ## Use
 

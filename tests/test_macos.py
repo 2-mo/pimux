@@ -248,3 +248,46 @@ def test_native_macos_gpu_inventory_and_render_are_read_only(monkeypatch, capsys
     assert "PiMux" in text and "NVIDIA" not in text
     if cards:
         assert "unavailable" in text or "Unified" in text
+
+
+@pytest.mark.parametrize("setup_status", [0, 17])
+def test_download_installer_runs_mac_setup_from_a_temporary_checkout(tmp_path, setup_status):
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    prefix = tmp_path / "brew prefix"
+    modern_bash = prefix / "opt/bash/bin/bash"
+    modern_bash.parent.mkdir(parents=True)
+    modern_bash.symlink_to("/bin/bash")
+    stage_parent = tmp_path / "temporary downloads"
+    stage_parent.mkdir()
+
+    def command(name, body):
+        path = tools / name
+        path.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
+        path.chmod(0o755)
+
+    command("uname", "echo Darwin")
+    command("brew", '''
+if [[ $1 == --prefix ]]; then echo "$BREW_TEST_PREFIX"; exit; fi
+[[ "$*" == "install bash tmux ncurses python@3.14 uv" ]]
+''')
+    command("git", '''
+if [[ $1 == -C ]]; then echo abc1234; exit; fi
+[[ "$*" == "clone --quiet --depth 1 --branch main https://github.com/2-mo/pimux.git "* ]]
+checkout=${!#}
+mkdir -p "$checkout/scripts"
+cat > "$checkout/scripts/setup-tmux.sh" <<'SETUP'
+set -eu
+[[ $PIMUX_BASH == "$BREW_TEST_PREFIX/opt/bash/bin/bash" ]]
+[[ $PATH == "$BREW_TEST_PREFIX/opt/python@3.14/libexec/bin:"* ]]
+touch "$HOME/setup-called"
+exit "$SETUP_STATUS"
+SETUP
+''')
+    env = {**os.environ, "PATH": f"{tools}:/usr/bin:/bin", "TMPDIR": str(stage_parent),
+           "BREW_TEST_PREFIX": str(prefix), "SETUP_STATUS": str(setup_status)}
+    result = subprocess.run(["/bin/bash", str(SOURCE / "install-macos.sh")], env=env,
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    assert result.returncode == setup_status, result.stderr
+    assert (Path(env["HOME"]) / "setup-called").exists()
+    assert not list(stage_parent.iterdir())
