@@ -37,6 +37,7 @@ manager() (
     local sid wid key answer name current='' error='' i count root resized=false exited
     local query='' query_cursor=0 searching=false suggestion current_window='' current_pane='' preview_target window_count pane
     local navigation=false nav_index nav_position=0 nav_id=manager nav_focus=false nav_offset=0 sidebar_width=0 local_x
+    local initial_focus=true
     local nav_identity nav_parent nav_key
     local -a roots=() windows=() titles=() programs=() paths=() counts=() panes=() pane_indices=() states=() pinned_ids=() other_ids=()
     local -a nav_ids=() nav_parents=() nav_keys=() nav_visible=()
@@ -155,6 +156,10 @@ manager() (
             [[ ${expanded[$sid]:-} != 1 ]] || manager_windows "$sid"
         done
         count=${#roots[@]}
+        if [[ $initial_focus == true ]]; then
+            initial_focus=false
+            (( count > 0 )) || nav_focus=true
+        fi
         if [[ -n $current ]]; then
             for ((i=0; i<count; i++)); do
                 if [[ ${roots[i]} == "$current" && ${windows[i]} == "$current_window" && ${panes[i]} == "$current_pane" ]]; then selected=$i; break; fi
