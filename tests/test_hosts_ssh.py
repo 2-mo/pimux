@@ -12,6 +12,7 @@ import pytest
 import hosts
 import access_preview
 import ssh_discovery
+from workspace_connection import Workspace
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -262,6 +263,12 @@ def test_real_proxyjump_uses_openssh_configuration_and_verified_keys(endpoints, 
             assert row['status'] == 'connected', (row, '\n'.join(traces))
             assert row['snapshot']['node_id'] == manifest['hosts'][1]['node_id']
             assert row['host_key']['fingerprint'] == asyncio.run(hosts.fetch_host(manifest['hosts'][1]))['host_key']['fingerprint']
+            workspace = Workspace(host)
+            try:
+                assert workspace.open()['identity'][0] == row['snapshot']['node_id']
+                assert workspace.peer_key == row['host_key']
+            finally:
+                workspace.close()
         else: assert row['status'] == 'host_key_error' and row['snapshot'] is None, row
         assert known.read_bytes() == known_before
         assert not marker.exists() and not control.exists()
@@ -319,3 +326,170 @@ def test_unreachable_listener_is_bounded_and_keeps_the_healthy_snapshot(endpoint
     assert rows[0]['status'] == 'connected' and rows[0]['snapshot'] is not None
     # Linux refuses this port immediately; the tested Darwin stack may time out.
     assert rows[1]['status'] in {'ssh_error', 'timeout'} and rows[1]['snapshot'] is None
+
+
+def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
+    manifest, _, docker = endpoints
+    a, b = (Workspace(host) for host in manifest['hosts'])
+    try:
+        first, second = a.open(), b.open()
+        assert first['identity'] != second['identity']
+        assert first['sessions'] == second['sessions']
+        b.run('create', instance=second['instance'], name='实验 一')
+        experiment = next(s for s in b.refresh()['sessions'] if s['name'] == '实验 一')
+        wid, pane, *_ = experiment['panes'][0]
+        target = [experiment['id'], wid, pane]
+        b.run('split', instance=second['instance'], target=target, direction='horizontal')
+        assert len(next(s for s in b.refresh()['sessions'] if s['id'] == experiment['id'])['panes']) == 2
+        assert a.refresh()['sessions'] == first['sessions']
+        # A pane from a different session must not be accepted by tmux's target resolution.
+        with pytest.raises(ValueError):
+            b.run('split', instance=second['instance'], target=['$0', wid, pane], direction='vertical')
+        def beta_tmux(*args):
+            return docker('exec', manifest['containers']['beta'], 'runuser', '-u', 'fixture', '--',
+                          'tmux', '-L', 'pimux', *args).strip()
+        view = beta_tmux('new-session', '-d', '-t', experiment['id'], '-s', 'workspace-view',
+                         '-P', '-F', '#{session_id}')
+        beta_tmux('set-option', '-t', view, '@pimux_view', experiment['name'])
+        beta_tmux('set-option', '-t', view, '@pimux_origin', experiment['id'])
+        assert all(s['id'] != view for s in b.refresh()['sessions'])
+        b.run('close', instance=second['instance'], target=[experiment['id'], '', ''])
+        assert beta_tmux('list-sessions', '-F', '#{session_name}') == 'shared'
+        assert b.refresh()['sessions'] == second['sessions']
+        with pytest.raises(ValueError):
+            b.run('close', instance=second['instance'], target=[experiment['id'], '', ''])
+        b.process.kill()
+        b.process.wait(timeout=3)
+        with pytest.raises(ConnectionError):
+            b.run('close', instance=second['instance'], target=['$0', '', ''])
+        assert b.open()['sessions'] == second['sessions']
+    finally:
+        a.close()
+        b.close()
+
+
+def test_workspace_refuses_changed_node_and_recycled_session_ids(endpoints):
+    manifest, _, _ = endpoints
+    host = manifest['hosts'][0]
+    other = Workspace({**host, 'node_id': manifest['hosts'][1]['node_id']})
+    with pytest.raises(ValueError, match='Machine ID'):
+        other.open()
+    assert other.process is None
+
+    # Use a separate initially empty socket. Restarting tmux there reuses $0.
+    workspace = Workspace({**host, 'socket': 'workspace-restart'})
+    try:
+        assert workspace.open()['instance'] is None
+        workspace.run('create', name='original')
+        old = workspace.refresh()
+        workspace.run('close', instance=old['instance'], target=['$0', '', ''])
+        workspace.run('create', name='replacement')
+        new = workspace.refresh()
+        assert old['instance'] != new['instance'] and new['sessions'][0]['id'] == '$0'
+        with pytest.raises(ValueError, match='server changed'):
+            workspace.run('close', instance=old['instance'], target=['$0', '', ''])
+        assert workspace.refresh()['sessions'][0]['name'] == 'replacement'
+        workspace.run('close', instance=new['instance'], target=['$0', '', ''])
+    finally:
+        workspace.close()
+
+
+def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, tmp_path):
+    import fcntl
+    import select
+    import struct
+    import termios
+    manifest, _, docker = endpoints
+    config = Path.home() / '.config/pimux'
+    config.mkdir(parents=True, exist_ok=True)
+    (config / 'hosts.json').write_text(json.dumps({'version': 1, 'hosts': manifest['hosts']}))
+    (config / 'language').write_text('en\n')
+    master, slave = os.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 32, 140, 0, 0))
+    mode = termios.tcgetattr(slave)
+    env = {**os.environ, 'TERM': 'xterm-256color', 'PIMUX_LANGUAGE': 'en',
+           'TMUX_TMPDIR': str(tmp_path)}
+    process = subprocess.Popen([str(ROOT / 'bin/pimux')], env=env, stdin=slave, stdout=slave,
+                               stderr=slave, start_new_session=True)
+    output = bytearray()
+
+    def send(keys):
+        output.clear()
+        os.write(master, keys)
+
+    def expect(label):
+        end = time.monotonic() + 12
+        while label.encode() not in output and time.monotonic() < end:
+            if select.select([master], [], [], .1)[0]:
+                output.extend(os.read(master, 65536))
+        assert label.encode() in output, output.decode(errors='replace')[-2200:]
+
+    def remote(*args):
+        return docker('exec', manifest['containers']['beta'], 'runuser', '-u', 'fixture', '--',
+                      'tmux', '-L', 'pimux', *args).strip()
+
+    def wait_attached():
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if remote('list-clients', '-F', '#{session_name}') == 'dashboard-test':
+                break
+            if select.select([master], [], [], .05)[0]:
+                output.extend(os.read(master, 65536))
+        else:
+            pytest.fail('Selected SSH session was not attached: ' + output.decode(errors='replace')[-1500:])
+
+    try:
+        # Enter from the real home screen, using the same keys as a terminal user.
+        expect('Session manager')
+        send(b'b')
+        expect('Fixture beta')
+        send(b'\x1b[B\r')
+        expect('shared')
+        send(b'n')
+        expect('New session on')
+        send(b'dashboard-test\r')
+        expect('dashboard-test  $')
+        send(b'\r')
+        wait_attached()
+        initial = remote('display-message', '-p', '-t', '=dashboard-test:', '#{pane_pid}')
+        send(b'\x02d')
+        expect('Fixture beta')
+        assert remote('display-message', '-p', '-t', '=dashboard-test:', '#{pane_pid}') == initial
+
+        send(b'\r')
+        wait_attached()
+        # Drop only the authenticated connection inside this disposable endpoint.
+        docker('exec', manifest['containers']['beta'], 'pkill', '-KILL', '-u', 'fixture', '-x', 'sshd')
+        expect('Fixture beta')
+        assert remote('display-message', '-p', '-t', '=dashboard-test:', '#{pane_pid}') == initial
+        send(b'\r')
+        expect('dashboard-test  $')
+        ordering = remote('list-panes', '-a', '-F', '#{session_name}').splitlines()
+        send(b'\x1b[B' * (1 + ordering.index('dashboard-test')) + b'\x1b[C\x1b[Bv')
+        expect('Pane 1')
+        assert remote('display-message', '-p', '-t', '=dashboard-test:', '#{window_panes}') == '2'
+        send(b'\x1b[Dx')
+        expect('Close session and its programs?')
+        send(b'n')
+        expect('Cancelled')
+        assert remote('has-session', '-t', '=dashboard-test') == ''
+        send(b'x')
+        expect('Close session and its programs?')
+        send(b'y')
+        expect('Fixture beta')
+        assert remote('list-sessions', '-F', '#{session_name}') == 'shared'
+        send(b'q')
+        expect('Session manager')
+        send(b'q')
+        assert process.wait(timeout=6) == 0
+        assert termios.tcgetattr(slave) == mode
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            from tests.test_pimux import wait_terminal
+            wait_terminal(process, master, timeout=8)
+        # Restore the disposable fixture even when a UI assertion fails.
+        subprocess.run(['docker', 'exec', manifest['containers']['beta'], 'runuser', '-u', 'fixture', '--',
+                        'tmux', '-L', 'pimux', 'kill-session', '-t', '=dashboard-test'], capture_output=True)
+        os.close(master)
+        os.close(slave)

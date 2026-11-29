@@ -47,6 +47,7 @@ ITEMS = [
     Entry("detach", "workspace", "d", "Detach, keep tasks", "离开，保留任务", place="menu"),
     Entry("gpu", "resources", "g", "GPU details", "显卡详情"),
     Entry("disk", "resources", "f", "Disk usage", "磁盘占用"),
+    Entry("servers", "network", "b", "Remote servers", "远程服务器"),
     Entry("ip", "network", "i", "IP & subnets", "IP 与子网"),
     Entry("ports", "network", "t", "Listening ports", "端口查看"),
     Entry("proxy", "network", "o", "Network proxy", "网络代理"),

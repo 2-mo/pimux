@@ -214,3 +214,46 @@ def test_exited_leader_with_descendant_holding_pipes_has_a_deadline(tmp_path):
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(hosts.exchange([str(executable)], b'', .15), 3)
     asyncio.run(run())
+
+
+def test_dashboard_preserves_host_selection_and_binds_confirmation_to_original_server():
+    from concurrent.futures import Future
+    from workspaces_ui import Dashboard
+    hosts = [{'host_id': name, 'name': name, 'address': 'localhost', 'socket': 'pimux'}
+             for name in ('alpha', 'beta')]
+    view = Dashboard(hosts, [])
+    session = {'id': '$0', 'name': 'shared', 'panes': [['@0', '%0', 0, 0]]}
+    old = {'instance': ['boot', 100, 1000], 'sessions': [session]}
+    replacement = {'instance': ['boot', 200, 2000], 'sessions': [session]}
+    try:
+        view.trees.update(alpha=old, beta=old)
+        view.selected = ('beta', '$0', '', '')
+        view.on_key('KEY_RIGHT')
+        view.on_key('KEY_DOWN')
+        assert view.selected == ('beta', '$0', '@0', '%0')
+        assert view.on_key('-')
+        assert view.pending == ('vertical', view.selected, old['instance'])
+        view.pending = None
+        view.on_key('KEY_LEFT')
+        view.on_key('x')
+        result = Future()
+        result.set_result(replacement)
+        view.jobs['beta'] = result
+        view.refresh()
+        assert view.selected == ('beta', '', '', '')
+        assert view.on_key('y')
+        assert view.pending == ('close', ('beta', '$0', '', ''), old['instance'])
+    finally:
+        view.close()
+
+
+def test_dashboard_empty_inventory_does_not_connect_or_create(tmp_path, monkeypatch):
+    from workspaces_ui import manage
+    import workspaces_ui
+    def screen(render, on_key, refresh, **kwargs):
+        refresh()
+        assert not on_key('n')
+        assert not on_key('KEY_ENTER')
+        assert on_key('q')
+    monkeypatch.setattr(workspaces_ui, 'run_screen', screen)
+    assert manage([], [tmp_path / 'missing-ssh-config']) == 0

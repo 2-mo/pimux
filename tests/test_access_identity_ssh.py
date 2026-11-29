@@ -44,6 +44,13 @@ def test_enrollment_remembers_identity_for_later_snapshot_without_changing_confi
     snapshot=asyncio.run(hosts.fetch_host(profile))
     assert snapshot['status']=='connected' and snapshot['identity_fingerprint']==key['fingerprint'],snapshot
     assert snapshot['snapshot']['node_id']==host['node_id']
+    from workspace_connection import Workspace
+    workspace = Workspace(profile)
+    try:
+        assert workspace.open()['identity'][0] == host['node_id']
+        assert workspace.peer_key == snapshot['host_key']
+    finally:
+        workspace.close()
     assert access_setup.choose_key(profile)==key
     assert all(p.read_bytes()==data for p,data in original.items())
     assert docker('exec',name,'cat','/home/fixture/.ssh/authorized_keys')==key['public_line']+'\n'

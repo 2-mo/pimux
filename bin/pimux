@@ -99,7 +99,8 @@ pimux · Personal terminal
   pimux ports [PORT]    Inspect TCP listeners, processes and working directories
   pimux disk [DIR]      Disk capacity per filesystem; folder sizes on request
   pimux ip              View local IPs, Tailscale addresses and subnet routes
-  pimux hosts           CLI host snapshots and confirmed public-key setup
+  pimux hosts manage    Browse servers and operate remote tmux sessions
+  pimux hosts           Discover SSH aliases
   pimux env             Manage environment defaults and network proxies
   pimux env set K V     Save a literal value; off K disables it, reset K inherits it
   pimux proxy           Open proxy settings (prints status outside a terminal)
@@ -137,7 +138,8 @@ pimux · 个人工作终端
   pimux gpu             查看实时显卡详情
   pimux ports [端口]    查看 TCP 监听、占用进程及工作目录
   pimux disk [目录]     查看各文件系统容量，按需统计目录占用
-  pimux hosts           多服务器 CLI 快照与明确确认的公钥授权
+  pimux hosts manage    管理多个服务器及其远端 tmux 会话
+  pimux hosts           查看 SSH 主机别名
   pimux ip              查看本机 IP、Tailscale 地址及子网路由
   pimux env             管理默认环境变量和网络代理
   pimux env set K V     按原样保存变量值；off K 停用，reset K 恢复继承
@@ -763,6 +765,9 @@ main() {
                     fi
                     tmux display-popup -E -c "$client" -w 95% -h 90% \
                         "$(shell_quote "$PIMUX_LAUNCHER") $view$view_args $(shell_quote "${PIMUX_COMMAND[0]}") $(shell_quote "$PIMUX_TARGET_SOCKET") $(shell_quote "$(tmux display-message -p -t "$(client_session "$client"):" '#{pane_id}')")" ;;
+                servers)
+                    tmux display-popup -E -c "$client" -w 95% -h 90% \
+                        "$(shell_quote "$PIMUX_LAUNCHER") hosts manage" ;;
                 ports)
                     tmux display-popup -E -c "$client" -w 95% -h 90% \
                         "$(shell_quote "$PIMUX_LAUNCHER") __ports" ;;

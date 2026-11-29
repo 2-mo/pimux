@@ -34,6 +34,7 @@ PiMux 在现有终端或 SSH 连接中工作，不是终端模拟器。离开连
 ```bash
 pimux                 # 管理列表，不自动新建会话
 pimux -n work         # 创建或进入命名会话
+pimux hosts manage    # 源码安装：管理多台服务器的会话和分屏
 pimux ls              # 列出会话、窗口和目录
 pimux ls project      # 筛选列表
 pimux gpu             # 显卡详情
