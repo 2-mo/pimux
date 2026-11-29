@@ -41,8 +41,18 @@ def main():
 
     def download(item):
         path = downloads / item['name']
-        run(['curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
-             '--max-time', '300', item['url'], '-o', str(path)], root)
+        url = item['url']
+        urls = [url]
+        if url.startswith('https://ftp.gnu.org/gnu/'):
+            urls.append('https://mirrors.kernel.org/gnu/' + url[len('https://ftp.gnu.org/gnu/'):])
+        for index, source_url in enumerate(urls):
+            try:
+                run(['curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
+                     '--connect-timeout', '15', '--max-time', '300', source_url, '-o', str(path)], root)
+                break
+            except subprocess.CalledProcessError:
+                if index + 1 == len(urls):
+                    raise
         if hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
             raise RuntimeError('Checksum mismatch: ' + path.name)
         print('Verified ' + path.name, flush=True)
