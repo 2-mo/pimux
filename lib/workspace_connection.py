@@ -1,0 +1,166 @@
+# pimux-managed: a private SSH connection to one explicitly opened workspace.
+import asyncio
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import time
+
+import access_identity
+from access_transport import accepted_public_key, connection, terminal_state, verified_host_key
+from hosts import exchange, literal, safe_text, strict_json
+
+REMOTE = Path(__file__).with_name('remote_workspace.py')
+
+
+def read_tree(data):
+    if not isinstance(data, dict) or set(data) != {'identity', 'instance', 'sessions'}:
+        raise ValueError('Invalid workspace response')
+    node, user, uid = data['identity']
+    if not re.fullmatch('[0-9a-f]{32}', node) or not literal(user, 256) or type(uid) != int or uid < 0:
+        raise ValueError('Invalid server identity')
+    instance = data['instance']
+    if instance is not None:
+        boot, pid, ticks = instance
+        if (not re.fullmatch('[a-f0-9-]{36}', boot) or type(pid) != int or pid <= 0
+                or type(ticks) != int or ticks < 0):
+            raise ValueError('Invalid tmux server identity')
+    rows = data['sessions']
+    if not isinstance(rows, list) or len(rows) > 1024 or (not instance and rows):
+        raise ValueError('Invalid session list')
+    seen = set()
+    for row in rows:
+        sid = row['id']
+        if (not re.fullmatch(r'\$[0-9]+', sid) or sid in seen or not literal(row['name'])
+                or not isinstance(row['panes'], list)):
+            raise ValueError('Invalid session')
+        seen.add(sid)
+        panes = set()
+        for wid, pane, window_index, pane_index in row['panes']:
+            if (not re.fullmatch('@[0-9]+', wid) or not re.fullmatch('%[0-9]+', pane) or pane in panes
+                    or any(type(index) != int or index < 0 for index in (window_index, pane_index))):
+                raise ValueError('Invalid pane')
+            panes.add(pane)
+    return data
+
+
+class Workspace:
+    def __init__(self, host):
+        self.host = host
+        self.stack = ExitStack()
+        self.process = None
+        self.identity = None
+        self.peer_key = None
+
+    def open(self, tty=None):
+        self.close()
+        try:
+            with terminal_state(tty):
+                self._connect(tty)
+                tree = self.refresh()
+                node, user, uid = tree['identity']
+                if self.host['node_id'] not in (None, node):
+                    raise ValueError('Machine ID differs from inventory')
+                if self.identity is not None and self.identity != tree['identity']:
+                    raise ValueError('Remote machine or account changed')
+                if self.choice and not access_identity.matches(
+                        self.choice, {'node_id': node, 'account': {'name': user, 'uid': uid}}, self.key):
+                    raise ValueError('Remote machine or account differs from the saved identity')
+                self.identity, self.peer_key = tree['identity'], self.key
+                return tree
+        except BaseException:
+            self.close()
+            raise
+
+    def _connect(self, tty):
+        self.choice = access_identity.load(self.host)
+        key = access_identity.identity(self.choice['key']) if self.choice else None
+        argv, env, self.root = self.stack.enter_context(
+            connection(self.host, tty, key, restore_terminal=False))
+        self.socket = str(self.root / 'workspace.sock')
+        end = time.monotonic() + (120 if tty else self.host['timeout'])
+        # The pipe closes on parent exit, so even an abruptly closed dashboard
+        # releases the master. This transport never acquires a remote terminal.
+        args = [argv[0], '-M', '-S', self.socket, *argv[1:-1], 'cat >/dev/null']
+        self.process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+        while not os.path.exists(self.socket):
+            if self.process.poll() is not None:
+                log = self.root / 'hop-0.log'
+                detail = log.read_bytes()[-4096:].lower() if log.exists() else b''
+                if b'permission denied' in detail:
+                    raise ValueError('SSH authentication denied')
+                if b'host key verification failed' in detail or b'host identification has changed' in detail:
+                    raise ValueError('SSH host key verification failed')
+                raise ValueError('SSH connection failed')
+            if time.monotonic() >= end:
+                raise TimeoutError('SSH connection timed out')
+            time.sleep(.025)
+        self.key = verified_host_key(self.root)
+        if self.peer_key is not None and self.peer_key != self.key:
+            raise ValueError('Destination host key changed since the first connection')
+        if self.choice and (not accepted_public_key(self.root, self.choice['key']['fingerprint'])
+                            or access_identity.load(self.host) != self.choice):
+            raise ValueError('The selected SSH identity changed')
+
+    def close(self):
+        if self.process is not None:
+            self.process.stdin.close()
+            try:
+                self.process.wait(timeout=.5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                self.process.wait(timeout=2)
+            self.process = None
+        self.stack.close()
+
+    def run(self, operation, *, instance=None, target=None, **values):
+        if not self.process or self.process.poll() is not None:
+            raise ConnectionError('Disconnected. Reconnect and check the session list.')
+        request = dict(operation=operation, socket=self.host['socket'], identity=self.identity,
+                       instance=instance, target=target, **values)
+        remote = shlex.join(['python3', '-I', '-S', '-B', '-c', REMOTE.read_text(), json.dumps(request)])
+        # A multiplex client normally opens a fresh connection if its socket
+        # disappears. Explicitly disable that fallback for every operation.
+        interactive = operation == 'attach'
+        args = ['/usr/bin/ssh', '-F', '/dev/null', '-S', self.socket, '-o', 'ProxyCommand=/usr/bin/false',
+                '-o', 'BatchMode=yes', '-o', 'EscapeChar=none', '-tt' if interactive else '-T',
+                '--', 'pimux-workspace', remote]
+        if interactive:
+            if not sys.stdin.isatty() or not sys.stdout.isatty():
+                raise ValueError('Interactive attachment requires a terminal')
+            code = subprocess.call(args)
+            if code:
+                raise ConnectionError('Attachment ended with SSH/tmux status ' + str(code))
+            return
+        # Only the initial handshake is needed after the host has been bound.
+        # Long-lived masters still log channel opens; keep their private log bounded.
+        log = self.root / 'hop-0.log'
+        if log.stat().st_size > 32768:
+            with log.open('wb'):
+                pass
+        try:
+            code, out, err = asyncio.run(exchange(args, b'', self.host['timeout'] + 5))
+        except (TimeoutError, OSError) as error:
+            raise ConnectionError('Remote request interrupted. Refresh before repeating an action.') from error
+        if code:
+            raise ValueError(safe_text(err.decode(errors='replace').strip()[-500:])
+                             or 'Remote request failed. Refresh to check its outcome.')
+        return strict_json(out)
+
+    def refresh(self):
+        try:
+            tree = read_tree(self.run('list'))
+            if self.identity is not None and tree['identity'] != self.identity:
+                raise ValueError('Remote machine or login changed')
+            return tree
+        except (KeyError, TypeError, UnicodeError, RecursionError) as error:
+            raise ValueError('Invalid remote workspace response') from error

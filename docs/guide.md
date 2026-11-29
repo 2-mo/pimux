@@ -34,6 +34,7 @@ Start with `pimux`. The main interface and `Ctrl-a h` share a tree grouped into 
 ```bash
 pimux                 # Session manager; never creates a session implicitly
 pimux -n work         # Create or enter a named session
+pimux hosts manage    # Source checkout: interactive remote server manager
 pimux ls              # List sessions, windows and directories
 pimux ls project      # Filter the listing
 pimux gpu             # Live GPU details

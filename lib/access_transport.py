@@ -1,4 +1,4 @@
-# pimux-managed: bounded interactive SSH channel for explicit enrollment only.
+# pimux-managed: verified SSH connection setup and the interactive enrollment channel.
 import asyncio
 import contextlib
 import hashlib
@@ -51,14 +51,14 @@ def terminal_state(tty):
 
 
 @contextlib.contextmanager
-def connection(host, tty=None, key_only=None):
+def connection(host, tty=None, key_only=None, *, restore_terminal=True):
     hosts.validate_host(host)
     if key_only:
         value = str(key_only)
         if (not value.startswith('/') or '%' in value or '${' in value
                 or any(ord(char) < 32 or ord(char) == 127 for char in value)):
             raise ValueError('Selected identity requires an absolute literal path without SSH expansion tokens')
-    with terminal_state(tty), tempfile.TemporaryDirectory(prefix='pimux-access-', dir='/tmp') as directory:
+    with terminal_state(tty if restore_terminal else None), tempfile.TemporaryDirectory(prefix='pimux-access-', dir='/tmp') as directory:
         root = Path(directory)
         selected = host.copy()
         jump_config = None

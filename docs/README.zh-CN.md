@@ -25,7 +25,7 @@ brew install 2-mo/pimux/pimux-preview
 pimux
 ```
 
-[Mac 测试版](macos.md) 提供本机终端和本机检查工具，以及实验性的[多服务器 CLI 单次快照](hosts.md)，可读取 VS Code/OpenSSH 别名。公钥授权需明确确认。统一多服务器 TUI 和远端会话进入/管理尚未实现；Intel Mac 尚未验证。
+[Mac 测试版](macos.md) 提供本机终端和本机检查工具，以及实验性的[多服务器 CLI 单次快照](hosts.md)，可读取 VS Code/OpenSSH 别名。公钥授权需明确确认。当前源码安装还提供「网络 → 远程服务器」（`pimux hosts manage`），可以连接多台服务器、进入会话、新建会话、分屏和确认关闭。Intel Mac 尚未验证。
 
 Mac GPU 页面显示原生芯片型号和核心数；只有驱动提供有效计数时才显示利用率。共享统一内存不会标为独立显存，温度、功耗和逐进程 GPU 内存等不可用指标不会填成零。
 

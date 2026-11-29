@@ -25,7 +25,7 @@ brew install 2-mo/pimux/pimux-preview
 pimux
 ```
 
-The [Mac beta](docs/macos.md) provides a native local terminal and local inspectors, plus experimental [multi-server CLI snapshots](docs/hosts.md) using discovered VS Code/OpenSSH aliases. Public-key setup requires explicit confirmation. A unified multi-server TUI and remote session attachment/management are deferred. Intel Macs are not validated.
+The [Mac beta](docs/macos.md) provides a native local terminal and local inspectors, plus experimental [multi-server CLI snapshots](docs/hosts.md) using discovered VS Code/OpenSSH aliases. Public-key setup requires explicit confirmation. The current source checkout also includes an interactive [remote server manager](docs/hosts.md) under **Network → Remote servers** (`pimux hosts manage`). Intel Macs are not validated.
 
 ## Use
 

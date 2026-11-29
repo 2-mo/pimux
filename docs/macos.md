@@ -1,6 +1,6 @@
 # macOS beta
 
-PiMux **1.0.0-beta.2** is the Mac prerelease, separate from Linux **v0.11.0**, which remains stable/latest. It provides a native local terminal, local inspectors and experimental [read-only multi-server CLI snapshots](hosts.md). A unified multi-server TUI and remote session actions are deferred.
+PiMux **1.0.0-beta.2** is the Mac prerelease, separate from Linux **v0.11.0**, which remains stable/latest. It provides a native local terminal, local inspectors and experimental [read-only multi-server CLI snapshots](hosts.md). Install the current checkout to use the [multi-server manager](hosts.md) and remote tmux actions.
 
 ## Install with Homebrew
 
@@ -86,7 +86,7 @@ For duplicate aliases, place `--ssh-config '/absolute/path/config'` before the s
 
 A typical sequence is discover, explicitly inspect two aliases, optionally preview/confirm setup for one selected target, then inspect again using the verified key choice. Passwords, jump authentication, encrypted-key passphrases or MFA may require distinct prompts. No target is contacted merely by discovery. See [the full host workflow and recovery limits](hosts.md).
 
-**Multiple servers currently means CLI read-only aggregation.** There is no unified multi-server TUI, remote shell/session attachment, or remote session creation/termination/splitting. The local manager is not a remote server dashboard, and an ordinary SSH process in a local pane does not add host-aware remote actions. Public-key setup is the separately confirmed persistent-write exception. If verification fails after a possible grant, authorization may remain; receipts preserve uncertainty and automatic rollback does not overwrite the shared authorized_keys file.
+**Source checkout.** Open **Network → Remote servers** or run `pimux hosts manage`. Select hosts to connect, expand sessions to choose panes, and detach back to the dashboard. The published beta.2 package retains its read-only session snapshots.
 
 ## Platform boundary
 
@@ -118,7 +118,7 @@ The native CI job is configured to build the pinned toolchain and run the local 
 
 Darwin PTY buffers are small: tests drain output during shutdown, stop on EOF and verify restored flags through the surviving master descriptor. Targeting/process-preservation assertions remain strict. Cancellation is compared after a response from the initialized native tmux client, avoiding signals raced against startup.
 
-Client views independently select **windows**, sharing programs. Panes within the same shared tmux window retain native shared active-pane semantics; the beta does not claim independent same-window focus or program copies. Intel Mac validation remains absent. Apple GPU utilization depends on the native driver exposing a valid counter; identity remains visible without it. Remote session actions remain unimplemented.
+Client views independently select **windows**, sharing programs. Panes within the same shared tmux window retain native shared active-pane semantics; the beta does not claim independent same-window focus or program copies. Intel Mac validation remains absent. Apple GPU utilization depends on the native driver exposing a valid counter; identity remains visible without it.
 
 The beta.2 behavior at `3710a39da6226bf59497fa5d5bfe33519de30f81` passed Linux core checks (474 passed, 6 skipped), SSH checks (56 passed), native Mac checks (417 passed, 2 skipped), and the full Homebrew install/test/upgrade/uninstall lifecycle. Release preparation updates version metadata and packaging only. The hosted Mac exposed no Apple GPU, so numeric driver utilization remains hardware-unvalidated and unavailable values are never reported as zero. The Homebrew target is Apple silicon macOS 15+, not a claim of Intel support.
 
@@ -126,6 +126,6 @@ The beta.2 behavior at `3710a39da6226bf59497fa5d5bfe33519de30f81` passed Linux c
 
 The first bounded multi-server milestone is implemented and locally verified with two isolated SSH endpoints: passive configuration discovery, host-aware snapshots, failure isolation and a separately confirmed public-key wizard. Actual user servers and a real tailnet were not used. Distinguish ordinary OpenSSH over an existing tailnet from Tailscale SSH policy authentication; copying a key is not a general solution to policy-managed access.
 
-Remaining work is a unified host interface and deliberately scoped remote attachment/actions. Actions must carry `(host_id, server/socket, session/window/pane_id)` and preserve work on reconnect/failure. Homebrew manages package installation, upgrades and removal. There is no separate Mac automatic updater, signed/notarized app or Intel validation. `scripts/package.sh` builds only a Linux archive with GNU tools; it is not a Mac packaging command.
+The source manager binds each action to the connected host, account, socket, tmux server instance and selected session/window/pane IDs. Homebrew manages package installation, upgrades and removal. There is no separate Mac automatic updater, signed/notarized app or Intel validation.
 
 Real-server/tailnet testing and any new persistent credential grant require the appropriate explicit target authorization. The beta does not authorize connecting to user servers or granting credentials automatically.

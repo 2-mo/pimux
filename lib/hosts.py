@@ -1,5 +1,5 @@
 # pimux-managed: explicit host inventory and bounded read-only SSH aggregation.
-"""Local alias discovery and host snapshots; confirmed enrollment is a separate command."""
+"""SSH alias discovery, host snapshots and entry points for interactive management."""
 import argparse
 import asyncio
 import fcntl
@@ -378,7 +378,7 @@ def render(results):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Discover local SSH aliases, inspect Linux hosts read-only, and explicitly confirm public-key setup. No remote session actions.')
+    parser = argparse.ArgumentParser(description='Discover local SSH aliases, inspect Linux hosts, manage selected tmux sessions, and explicitly confirm public-key setup.')
     parser.add_argument('--config', type=Path, default=Path.home() / '.config/pimux/hosts.json')
     parser.add_argument('--ssh-config', type=Path, action='append', help='Choose an existing SSH configuration; OpenSSH evaluates it only for an explicit connection')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -389,6 +389,7 @@ def main(argv=None):
     add.add_argument('--port', type=int, default=22)
     add.add_argument('--socket', default='pimux')
     add.add_argument('--timeout', type=float, default=10)
+    sub.add_parser('manage', help='Open the interactive multi-server tmux manager')
     sub.add_parser('list', help='List configured hosts without connecting')
     discovery = sub.add_parser('discover', help='Read VS Code/OpenSSH aliases without executing commands or connecting')
     discovery.add_argument('--settings', type=Path, action='append', help='Explicit VS Code settings/profile path')
@@ -425,6 +426,9 @@ def main(argv=None):
             print('Added ' + host['host_id'] + '; no connection made.')
             return 0
         rows = read_config(args.config)
+        if args.command == 'manage':
+            from workspaces_ui import manage
+            return manage(rows, args.ssh_config)
         if args.command == 'list':
             for row in rows: print('[' + row['host_id'] + '] ' + safe_text(row['name']) + ' · ' + safe_text(row.get('address', row.get('alias'))) + ' · not queried')
             return 0

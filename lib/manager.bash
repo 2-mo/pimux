@@ -301,6 +301,7 @@ manager() (
                 elif [[ $key == e ]]; then manager_view environment_ui "${context[@]}"
                 else manager_view proxy_ui "${context[@]}"; fi
                 ;;
+            b) manager_view hosts manage ;;
             g) manager_view gpu ;;
             f) manager_view disk ;;
             t) manager_view ports ;;

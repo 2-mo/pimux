@@ -2655,3 +2655,24 @@ def test_window_preview_process_cwd_fallback_is_platform_specific(monkeypatch, p
     expected_calls = [] if native_cwd or dead else [
         (platform, '101' if platform == 'darwin' else '/proc/101/cwd')]
     assert calls == expected_calls
+
+
+def test_remote_servers_popup_returns_to_the_same_local_pane(server, preview_terminals):
+    env, tmux = server
+    start, wait_for = preview_terminals
+    ssh_config = Path(env['HOME']) / '.ssh/config'
+    ssh_config.parent.mkdir(mode=0o700, exist_ok=True)
+    ssh_config.write_text('Host dashboard-fixture\n HostName fixture.invalid\n')
+    process, master, _, output = start([str(SOURCE / 'bin/pimux'), '-n', 'seed'], env)
+    wait_for(lambda: '离开'.encode() in output)
+    selected = tmux('list-clients', '-F', '#{pane_id} #{pane_pid}')
+    os.write(master, b'\x01h')
+    wait_for(lambda: '工作终端'.encode() in output)
+    os.write(master, b'b')
+    wait_for(lambda: b'dashboard-fixture' in output)
+    output.clear()
+    os.write(master, b'q')
+    wait_for(lambda: '离开'.encode() in output)
+    assert tmux('list-clients', '-F', '#{pane_id} #{pane_pid}') == selected
+    os.write(master, b'\x01d')
+    assert wait_terminal(process, master) == 0
