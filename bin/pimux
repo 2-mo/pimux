@@ -86,7 +86,8 @@ usage() {
         cat <<'EOF'
 pimux · Personal terminal
 
-  pimux                 Open the main interface; never create a session implicitly
+  pimux                 Open servers on Mac or local sessions on Linux
+  pimux local           Open local sessions
   pimux -n NAME         Create or enter a session, with independent window selection
   pimux ls [query]      List sessions and windows; filter names or directories
   pimux tmux COMMAND    Run a native tmux command on this workspace's server; no TTY required
@@ -126,7 +127,8 @@ EOF
     cat <<'EOF'
 pimux · 个人工作终端
 
-  pimux                 打开主界面；没有会话时显示新建提示
+  pimux                 Mac 打开远程服务器，Linux 打开本机会话
+  pimux local           打开本机会话
   pimux -n NAME         创建或进入命名会话，每个终端独立切换窗口
   pimux ls [关键词]     查看会话和窗口，可按名称或目录筛选
   pimux tmux 命令       在当前工作空间的服务上执行原生 tmux 命令，无需交互终端
@@ -866,9 +868,12 @@ main() {
             [[ -f $file ]] || file="$HOME/.config/pimux/uninstall.sh"
             exec "$PIMUX_BASH" "$file" ;;
         -h|--help) [[ $# == 1 ]] || return 2; usage; return ;;
-        ''|ls|tmux|doctor|reload|gpu|help|-n) ;;
+        ''|local|ls|tmux|doctor|reload|gpu|help|-n) ;;
         *) printf_ui '未知命令：%s；会话请用 pimux -n NAME，帮助请用 pimux -h。\n' "$1" >&2; return 2 ;;
     esac
+    if [[ $# == 0 && $OSTYPE == darwin* && $system == false && -z ${TMUX:-} && ${PIMUX_HOME_VIEW:-servers} == servers && -t 0 && -t 1 ]]; then
+        load_gpu; python_view hosts manage; return
+    fi
     configure_runtime "$system"
     require_tmux
     # Inside a managed workspace, the short command operates on that workspace.
@@ -880,7 +885,7 @@ main() {
         fi
     fi
     case ${1:-} in
-        '') load_manager; open_manager ;;
+        ''|local) load_manager; open_manager ;;
         -n) [[ $# == 2 ]] || { usage >&2; return 2; }; enter_session "$2" ;;
         ls) [[ $# -le 2 ]] || { usage >&2; return 2; }; list_sessions "${2:-}" ;;
         tmux)
