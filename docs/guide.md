@@ -154,7 +154,7 @@ pimux proxy reset                      # Restore the shell's startup environment
 
 In an integrated PiMux Bash shell, these commands apply to subsequent commands immediately. Changes made from the menu or another terminal apply at the next prompt; press Enter if the shell is already waiting at a prompt. New PiMux windows apply the preference automatically. **For windows opened before upgrading to 0.3.0, open a new window with `Ctrl-a c` to get this integration.** Running programs keep their existing environment.
 
-Preferences affect the standard HTTP/HTTPS/ALL proxy environment variables in PiMux Bash shells. Bypass settings (`no_proxy` / `NO_PROXY`) remain untouched. System proxy settings and external terminals are not rewritten. HTTP, HTTPS and SOCKS URLs are accepted; support depends on the command using the proxy. Status output masks authentication information, and the preference file is readable/writable only by its owner.
+Preferences affect the standard HTTP/HTTPS/ALL proxy environment variables in PiMux Bash shells. Enabling a proxy appends `localhost,127.0.0.1,::1` to the current `no_proxy` / `NO_PROXY` entries so local services bypass it; bypass rules are otherwise left unchanged. System proxy settings and external terminals are not rewritten. HTTP, HTTPS and SOCKS URLs are accepted; support depends on the command using the proxy. Status output masks authentication information, and the preference file is readable/writable only by its owner.
 
 ## GPU circles
 

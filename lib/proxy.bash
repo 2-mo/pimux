@@ -21,6 +21,15 @@ pimux_proxy_environment_url() {
     printf '%s' "${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-${all_proxy:-${ALL_PROXY:-}}}}}}"
 }
 
+# Loopback services must not go through the proxy; existing bypass entries are kept.
+pimux_proxy_with_loopback() {
+    local value=$1 host
+    for host in localhost 127.0.0.1 ::1; do
+        [[ ,${value// /}, == *,"$host",* ]] || value=${value:+$value,}$host
+    done
+    printf '%s' "$value"
+}
+
 pimux_proxy_mask_url() {
     local url=$1 prefix
     if [[ $url == *@* ]]; then
@@ -106,6 +115,13 @@ pimux_apply_proxy() {
                 else unset "$key"; fi ;;
         esac
     done
+    # While a managed proxy is on, loopback bypasses it. Bypass rules are otherwise left
+    # alone: `pimux env` may manage them, and without a proxy they change nothing.
+    if [[ $PIMUX_PROXY_MODE == on ]]; then
+        for key in no_proxy NO_PROXY; do
+            export "$key=$(pimux_proxy_with_loopback "${!key:-}")"
+        done
+    fi
     PIMUX_PROXY_APPLIED_STATE=$state
     PIMUX_PROXY_APPLIED_MODE=$PIMUX_PROXY_MODE
 }

@@ -1653,10 +1653,17 @@ pimux_proxy_prompt
 [[ $http_proxy == http://manual.example:8080 ]]
 pimux proxy set 'http://user:private-password@127.0.0.1:7890'
 [[ $http_proxy == "$HTTP_PROXY" && $https_proxy == "$http_proxy" && $ALL_PROXY == "$http_proxy" ]]
+# Loopback bypasses the proxy; the inherited bypass entries are kept, without duplicates.
+[[ $no_proxy == localhost,127.0.0.1,::1 && $NO_PROXY == localhost,127.0.0.1,::1 ]]
+pimux proxy on
+[[ $no_proxy == localhost,127.0.0.1,::1 ]]
 pimux proxy
 pimux proxy off
 [[ ! -v http_proxy && ! -v HTTP_PROXY && ! -v https_proxy && ! -v HTTPS_PROXY && ! -v ALL_PROXY && ! -v all_proxy ]]
-[[ $no_proxy == localhost,127.0.0.1 ]]
+[[ $no_proxy == localhost,127.0.0.1,::1 ]]  # bypass rules are left as they are
+export no_proxy=intranet.example  # e.g. set through `pimux env`
+pimux proxy on
+[[ $no_proxy == intranet.example,localhost,127.0.0.1,::1 ]]  # kept, loopback added
 pimux proxy on
 [[ $https_proxy == http://user:private-password@127.0.0.1:7890 ]]
 export http_proxy=http://manual.example:9999
@@ -1679,6 +1686,7 @@ if pimux proxy set $'http://bad\naddress'; then exit 9; fi
 [[ $all_proxy == socks5h://127.0.0.1:7890 ]]
 # A fresh shell gets the preference without manual configuration.
 bash -c 'source "$1"; pimux_proxy_shell_init; [[ $https_proxy == socks5h://127.0.0.1:7890 ]]' test "$1/lib/proxy.bash"
+NO_PROXY=intranet.example bash -c 'source "$1"; pimux_proxy_shell_init; [[ $NO_PROXY == intranet.example,localhost,127.0.0.1,::1 ]]' test "$1/lib/proxy.bash"
 # Settings remain editable even if an interrupted/manual edit left invalid data.
 printf 'broken\n' > "$PIMUX_PROXY_FILE"
 pimux proxy set http://127.0.0.1:8888

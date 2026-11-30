@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Exempt loopback from the managed proxy: enabling it adds `localhost,127.0.0.1,::1` to the current `no_proxy` / `NO_PROXY` entries, so requests to local services do not go through the proxy. Bypass rules are otherwise left unchanged.
 - Add **Network → Remote servers** and `pimux hosts manage` to connect to selected SSH hosts, browse sessions and panes, attach, create, split and confirm closure.
 
 - Add `pimux disk` and **Resources → Disk usage**: capacity, usage bar and inode use per filesystem, rounded like `df -h`, with boot/tmpfs/container mounts hidden unless requested. Each mount is read in its own process with a two-second limit, so a stalled network mount shows no response instead of blocking the page. Folder sizes come from `du` only on request, stream largest first, stay on one filesystem and can be cancelled.
