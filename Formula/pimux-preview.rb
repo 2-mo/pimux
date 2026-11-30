@@ -1,13 +1,12 @@
 class PimuxPreview < Formula
   include Language::Python::Virtualenv
 
-  desc "Native terminal and explicit multi-server CLI source preview"
+  desc "Terminal workspace and remote server manager"
   homepage "https://github.com/2-mo/pimux"
-  url "https://github.com/2-mo/pimux/releases/download/v1.0.0-beta.2/pimux-source.tar.gz"
+  url "https://github.com/2-mo/pimux.git", revision: "45342513a6855243938f6f455fb8131dfe9ff90f"
   version "1.0.0-beta.2"
-  sha256 "3fe8b8a62a29d144f14f7fbdc37b1704eb4212c1181d2f5361d160efdbe18f33"
   license "Apache-2.0"
-  revision 1
+  revision 3
 
   depends_on "bash"
   depends_on macos: :sequoia
@@ -63,7 +62,7 @@ class PimuxPreview < Formula
     system formula_opt_bin("bash")/"bash", "-c", version_check,
            "pimux-check", libexec/"lib/tmux_compat.bash", formula_opt_bin("tmux")/"tmux"
     (libexec/".pimux-homebrew").write "pimux-preview\n"
-    (libexec/"source-commit").write "133011a2533be8849061c92bdb9e2109781ade2a" + "\n"
+    (libexec/"source-commit").write "45342513a6855243938f6f455fb8131dfe9ff90f" + "\n"
     pkgshare.install "docs", "packaging/homebrew/README.md"
 
     python = formula_opt_bin("python@3.14")/"python3.14"
@@ -94,9 +93,7 @@ class PimuxPreview < Formula
 
   def caveats
     <<~EOS
-      This is the PiMux 1.0.0-beta.2 Mac foundation prerelease.
-      Local terminal and multi-server CLI snapshots are available; remote session
-      attachment/actions and a unified multi-server TUI are not implemented.
+      Open Network > Remote servers in the session manager to manage SSH hosts.
       No shell startup files or existing PiMux installation were changed.
       Use brew upgrade/uninstall pimux-preview to manage this package.
       Uninstall retains user settings, running sessions and remote key grants.

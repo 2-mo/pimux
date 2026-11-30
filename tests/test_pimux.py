@@ -278,6 +278,7 @@ def server(tmp_path):
     socket_home = tempfile.TemporaryDirectory(prefix="pimux-test-", dir="/tmp")
     socket_dir = Path(socket_home.name)
     env = {k: v for k, v in os.environ.items() if k not in {"TMUX", "TMUX_PANE"}}
+    env["PIMUX_HOME_VIEW"] = "local"  # This fixture exercises the local session manager.
     env["TMUX_TMPDIR"] = str(socket_dir)
     env["TERM"] = "xterm-256color"
     env["PIMUX_RUNTIME_FILE"] = str(tmp_path / "runtime.conf")
@@ -1497,14 +1498,14 @@ def test_mouse_click_passes_through_tmux_popup_to_manager(tmp_path, server):
         import shlex
         command = shlex.join([str(SOURCE / 'bin/pimux'), '__manager', socket, tty, 'windows'])
         popup = subprocess.Popen(['tmux', 'display-popup', '-E', '-c', tty,
-                                  '-x', '0', '-y', '0', '-w', '100', '-h', '20', command], env=env)
+                                  '-x', '0', '-y', '0', '-w', '100', '-h', '26', command], env=env)
         wait_for(lambda: '会话管理'.encode() in output)
         output.clear()
         os.write(master, b'/pane-target')
         wait_for(lambda: b'mouse-target' in output and b'[1/1]' in output)
         output.clear()
         os.write(master, b'\x1b[<0;10;9M\x1b[<0;10;9m')
-        wait_for(lambda: '调整分屏'.encode() in output)
+        wait_for(lambda: 'PiMux · 调整分屏'.encode() in output)
         os.write(master, b'h')
         wait_for(lambda: len(set(tmux('list-panes', '-t', wanted, '-F', '#{pane_height}').splitlines())) == 1)
         before_width = int(tmux('display-message', '-p', '-t', wanted_pane, '#{pane_width}'))

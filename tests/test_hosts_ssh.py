@@ -465,7 +465,8 @@ def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, t
         send(b'\r')
         expect('dashboard-test  $')
         ordering = remote('list-panes', '-a', '-F', '#{session_name}').splitlines()
-        send(b'\x1b[B' * (1 + ordering.index('dashboard-test')) + b'\x1b[C\x1b[Bv')
+        # Reconnecting selects the first session, not its parent host row.
+        send(b'\x1b[B' * ordering.index('dashboard-test') + b'\x1b[C\x1b[Bv')
         expect('Pane 1')
         assert remote('display-message', '-p', '-t', '=dashboard-test:', '#{window_panes}') == '2'
         send(b'\x1b[Dx')
