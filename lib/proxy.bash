@@ -21,6 +21,15 @@ pimux_proxy_environment_url() {
     printf '%s' "${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-${all_proxy:-${ALL_PROXY:-}}}}}}"
 }
 
+# Loopback services must not go through the proxy; existing bypass entries are kept.
+pimux_proxy_with_loopback() {
+    local value=$1 host
+    for host in localhost 127.0.0.1 ::1; do
+        [[ ,${value// /}, == *,"$host",* ]] || value=${value:+$value,}$host
+    done
+    printf '%s' "$value"
+}
+
 pimux_proxy_mask_url() {
     local url=$1 prefix
     if [[ $url == *@* ]]; then
@@ -106,6 +115,16 @@ pimux_apply_proxy() {
                 else unset "$key"; fi ;;
         esac
     done
+    # Bypass rules: add loopback while a managed proxy is on; otherwise the startup values.
+    for key in no_proxy NO_PROXY; do
+        saved="PIMUX_PROXY_ORIGINAL_$key"; present="${saved}_SET"; exported="${saved}_EXPORTED"
+        if [[ $PIMUX_PROXY_MODE == on ]]; then
+            export "$key=$(pimux_proxy_with_loopback "${!saved:-}")"
+        elif [[ ${!present:-} == yes ]]; then
+            printf -v "$key" '%s' "${!saved}"
+            if [[ ${!exported:-} == yes ]]; then export "$key"; else export -n "$key"; fi
+        else unset "$key"; fi
+    done
     PIMUX_PROXY_APPLIED_STATE=$state
     PIMUX_PROXY_APPLIED_MODE=$PIMUX_PROXY_MODE
 }
@@ -136,7 +155,7 @@ pimux_proxy_shell_init() {
     if [[ ${PIMUX_PROXY_SHELL_PID:-} == "$BASHPID" ]]; then pimux_apply_proxy; return; fi
     PIMUX_PROXY_SHELL_PID=$BASHPID
     unset PIMUX_PROXY_APPLIED_STATE PIMUX_PROXY_APPLIED_MODE PIMUX_PROXY_REPORTED
-    for key in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
+    for key in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY no_proxy NO_PROXY; do
         printf -v "PIMUX_PROXY_ORIGINAL_$key" '%s' "${!key:-}"
         if [[ -v $key ]]; then printf -v "PIMUX_PROXY_ORIGINAL_${key}_SET" yes
         else printf -v "PIMUX_PROXY_ORIGINAL_${key}_SET" no; fi
