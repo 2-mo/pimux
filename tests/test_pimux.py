@@ -1659,7 +1659,10 @@ pimux proxy on
 pimux proxy
 pimux proxy off
 [[ ! -v http_proxy && ! -v HTTP_PROXY && ! -v https_proxy && ! -v HTTPS_PROXY && ! -v ALL_PROXY && ! -v all_proxy ]]
-[[ $no_proxy == localhost,127.0.0.1 && ! -v NO_PROXY ]]
+[[ $no_proxy == localhost,127.0.0.1,::1 ]]  # bypass rules are left as they are
+export no_proxy=intranet.example  # e.g. set through `pimux env`
+pimux proxy on
+[[ $no_proxy == intranet.example,localhost,127.0.0.1,::1 ]]  # kept, loopback added
 pimux proxy on
 [[ $https_proxy == http://user:private-password@127.0.0.1:7890 ]]
 export http_proxy=http://manual.example:9999
@@ -1669,7 +1672,6 @@ pimux proxy on
 [[ $http_proxy == http://user:private-password@127.0.0.1:7890 ]]
 pimux proxy reset
 [[ $HTTP_PROXY == http://inherited.example:8080 && ! -v http_proxy ]]
-[[ $no_proxy == localhost,127.0.0.1 && ! -v NO_PROXY ]]
 # A change from another terminal is applied at this shell's next prompt.
 command pimux proxy set socks5h://127.0.0.1:7890
 [[ ! -v http_proxy ]]
