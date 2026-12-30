@@ -5,13 +5,16 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
 import shlex
+import signal
 import subprocess
 import sys
 
 
-def tmux(socket, *args, allow_absent=False):
+def tmux(socket, *args, allow_absent=False, cleanup=False):
     result = subprocess.run(['tmux', '-u', '-L', socket, *args], capture_output=True,
+                            stdin=subprocess.DEVNULL if cleanup else None, start_new_session=cleanup,
                             timeout=5, env={**os.environ, 'LC_ALL': 'C'} if allow_absent else None)
     if result.returncode:
         error = result.stderr.decode(errors='replace').strip()
@@ -52,18 +55,34 @@ def dependent_views(socket, sid):
             yield view
 
 
+# Preserve a last surviving grouped client if somebody removed its root.
+VIEW = '#{&&:#{?@pimux_view,1,0},#{>:#{session_group_size},1}}'
+
+
 def session_tree(socket):
-    layout = tmux(socket, 'list-panes', '-a', '-F',
-                  '#{session_id} #{window_id} #{pane_id} #{window_index} #{pane_index} #{?@pimux_view,1,0}')
+    # One tmux read regardless of session count. Replace record delimiters
+    # before parsing. No shell arguments, scrollback or environment values.
+    def label(field_name):
+        return "#{s/[\001-\037\177]/ /:" + field_name + "}"
+
+    fmt = '\t'.join((
+        '#{session_id}', '#{window_id}', '#{pane_id}', '#{window_index}', '#{pane_index}',
+        VIEW, label('session_name'), label('window_name'),
+        label('pane_current_command'), label('pane_current_path'), '#{pane_dead}',
+        '#{&&:#{window_active},#{pane_active}}', label('prefix'),
+    ))
+    layout = tmux(socket, 'list-panes', '-a', '-F', fmt)
     sessions = {}
-    for line in layout.splitlines():
-        sid, wid, pane, window_index, pane_index, view = line.split()
+    for line in layout.split('\n'):
+        if not line:
+            continue
+        sid, wid, pane, wi, pi, view, name, window, program, path, dead, active, prefix = line.split('\t')
         if view == '1':
             continue
         if sid not in sessions:
-            name = field(socket, sid, '#{session_name}')
-            sessions[sid] = dict(id=sid, name=name, panes=[])
-        sessions[sid]['panes'].append([wid, pane, int(window_index), int(pane_index)])
+            sessions[sid] = dict(id=sid, name=name, prefix=prefix, panes=[])
+        sessions[sid]['panes'].append([wid, pane, int(wi), int(pi), window, program,
+                                       path, dead == '1', active == '1'])
     return list(sessions.values())
 
 
@@ -72,6 +91,47 @@ def session_name(value):
             or value.startswith('-') or not all(c.isalnum() or c in ' _-' for c in value)):
         raise ValueError('Use letters, numbers, spaces, underscores or hyphens for the session name')
     return value
+
+
+def attach_action(socket, sid, target, view):
+    """Give concurrent clients separate current windows over shared programs.
+
+    tmux evaluates session_attached in its command queue, after the PID and
+    ID checks. A single client still attaches directly to the original session.
+    """
+    current, prefix = field(socket, sid, '#{window_id} #{prefix}').split(' ', 1)
+    if not re.fullmatch(r'@[0-9]+', current):
+        raise ValueError('Invalid active window')
+    suffix = target[len(sid):] if target != sid + ':' else ':' + current
+    commands = [
+        ['new-session', '-d', '-s', view, '-t', sid],
+        ['set-option', '-t', view, '@pimux_origin', sid],
+        ['set-option', '-t', view, '@pimux_view', view],
+        ['set-option', '-t', view, 'destroy-unattached', 'off'],
+        ['set-option', '-t', view, 'detach-on-destroy', 'on'],
+    ]
+    if re.fullmatch(r'[a-zA-Z0-9+-]+', prefix):
+        commands.append(['set-option', '-t', view, 'prefix', prefix])
+    commands.append(['attach-session', '-t', view + suffix])
+    grouped = ' ; '.join(shlex.join(command) for command in commands)
+    single = shlex.join(['attach-session', '-t', target])
+    return (shlex.join(['if-shell', '-F', '-t', target, '#{session_attached}'])
+            + ' { ' + grouped + ' } { ' + single + ' }')
+
+
+def release_view(socket, pid, sid, view):
+    """Collect only this client's temporary view, never its last surviving windows."""
+    guard = '#{&&:#{==:#{session_attached},0},#{>:#{session_group_size},1}}'
+    for key, value in [('pid', pid), ('session_name', view), ('@pimux_view', view), ('@pimux_origin', sid)]:
+        guard = '#{&&:' + guard + ',#{==:#{' + key + '},' + str(value) + '}}'
+    # sshd may hang up the foreground group again between fork and setsid.
+    # Inherit a blocked HUP across that gap, only for this bounded command.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP})
+    try:
+        tmux(socket, 'if-shell', '-F', '-t', '=' + view + ':', guard,
+             'kill-session -t =' + view, allow_absent=True, cleanup=True)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def perform(request):
@@ -119,7 +179,8 @@ def perform(request):
     # A moved pane or a restarted server must not redirect an old selection.
     guard = '#{==:#{pid},' + str(instance[1]) + '}'
     if target:
-        fields = [('session_id', sid), ('?@pimux_view,1,0', '0')]
+        fields = [('session_id', sid)]
+        guard = '#{&&:' + guard + ',#{==:' + VIEW + ',0}}'
         if wid and pane and operation in {'attach', 'split'}:
             fields.extend([('window_id', wid), ('pane_id', pane)])
         for fmt, expected in fields:
@@ -132,14 +193,24 @@ def perform(request):
             action = shlex.join(['kill-session', '-t', view]) + ' ; ' + action
     stale = 'display-message -p PIMUX_TARGET_CHANGED'
     if operation == 'attach':
-        # tmux owns the PTY after exec. Report failure to the dashboard, too.
+        view = 'pimux-ssh-' + secrets.token_hex(8)
+        action = attach_action(socket, sid, target, view)
+        # Report a failed attachment to the dashboard, too.
         stale = "display-message -p 'The selected target changed' ; run-shell 'exit 1'"
     args = ['if-shell', '-F', *(['-t', target] if target else []), guard, action, stale]
     if operation == 'attach':
         if not os.isatty(0) or not os.isatty(1):
             raise ValueError('Interactive attachment requires a terminal')
         os.environ.pop('TMUX', None)
-        os.execvp('tmux', ['tmux', '-u', '-L', socket, *args])
+        # Wait for the PTY client to leave before checking its attachment
+        # count. A client-detached hook can run too early on simultaneous
+        # disconnects. Catch hangup here; exec restores the child's handler.
+        signal.signal(signal.SIGHUP, lambda *_: None)
+        try:
+            status = subprocess.call(['tmux', '-u', '-L', socket, *args])
+        finally:
+            release_view(socket, instance[1], sid, view)
+        raise SystemExit(status if status >= 0 else 128 - status)
     output = tmux(socket, *args)
     if output == 'PIMUX_TARGET_CHANGED':
         raise ValueError('The selected target changed. Refresh and select it again.')

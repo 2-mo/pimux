@@ -29,20 +29,50 @@ toggle_session_pin() (
     mv -- "$temporary" "$file"
 )
 
-# Exited flag and status, last output time, then mouse reporting flags.
-PIMUX_PANE_STATE='#{pane_dead}:#{pane_dead_status}:#{window_activity}:#{mouse_any_flag}#{mouse_button_flag}#{mouse_standard_flag}'
+# Check the process and all selected IDs in the same tmux command queue as
+# the close. A new server can reuse IDs, and another client can move a pane
+# between drawing the confirmation and the user replying.
+manager_close() {
+    local pid=$1 sid=$2 wid=$3 pane=$4 guard command target other result
+    [[ $pid =~ ^[0-9]+$ && $sid =~ ^\$[0-9]+$ ]] || return 1
+    guard='#{&&:#{==:#{pid},'"$pid"'},#{==:#{session_id},'"$sid"'}}'
+    target="$sid:"
+    if [[ -n $wid ]]; then
+        [[ $wid =~ ^@[0-9]+$ ]] || return 1
+        target+="$wid"
+        guard='#{&&:'"$guard"',#{==:#{window_id},'"$wid"'}}'
+        command="kill-window -t '$target'"
+        if [[ -n $pane ]]; then
+            [[ $pane =~ ^%[0-9]+$ ]] || return 1
+            target+=".$pane"
+            guard='#{&&:'"$guard"',#{==:#{pane_id},'"$pane"'}}'
+            command="kill-pane -t '$target'"
+        fi
+    else
+        # Include grouped client views of this logical root, never other groups.
+        command="kill-session -t '$sid'"
+        while read -r other; do
+            [[ $other =~ ^\$[0-9]+$ && $other != "$sid" ]] || continue
+            if [[ $(logical_session "$other") == "$sid" ]]; then
+                command="kill-session -t '$other' ; $command"
+            fi
+        done < <(tmux list-sessions -f '#{?@pimux_view,1,0}' -F '#{session_id}' 2>/dev/null)
+    fi
+    result=$(tmux if-shell -F -t "$target" "$guard" "$command" 'display-message -p PIMUX_STALE' 2>/dev/null) || return 1
+    [[ $result != PIMUX_STALE ]]
+}
 
 manager() (
     local client=${1:-} expand_current=${2:-} selected=0 offset=0 rows cols visible
-    local sid wid key answer name current='' error='' i count root resized=false exited
-    local query='' query_cursor=0 searching=false suggestion current_window='' current_pane='' preview_target window_count pane
-    local navigation=false nav_index nav_position=0 nav_id=manager nav_focus=false nav_offset=0 sidebar_width=0 local_x
-    local initial_focus=true
-    local nav_identity nav_parent nav_key
-    local -a roots=() windows=() titles=() programs=() paths=() counts=() panes=() pane_indices=() states=() pinned_ids=() other_ids=()
+    local sid wid key answer name current='' error='' i count root resized=false
+    local query='' query_cursor=0 searching=false suggestion current_window='' current_pane='' preview_target pane
+    local navigation=false nav_index nav_position=0 nav_id=manager nav_focus=auto nav_offset=0 sidebar_width=0 local_x
+    local server_pid ui_pid ui_in ui_out terminal_fd action_file action_id
+    local nav_identity nav_parent nav_key repaint=false search_root='' search_window='' search_offset=0
+    local -a roots=() windows=() panes=() pane_indices=()
     local -a nav_ids=() nav_parents=() nav_keys=() nav_visible=()
     local -A nav_expanded=([workspace]=1 [resources]=1 [network]=1 [settings]=1)
-    local -A expanded=() pinned=() names=()
+    local -A expanded=()
     if [[ -n $client ]]; then
         current=$(logical_session "$(client_session "$client")")
         [[ $expand_current != windows ]] || expanded[$current]=1
@@ -54,6 +84,7 @@ manager() (
         printf '\033[?1000l\033[?1006l\033[0m\033[?7h\033[?25h\033[?1049l'
     }
     enter_manager() {
+        repaint=true
         stty -icanon -echo min 1 time 0
         printf '\033[?1049h\033[?25l\033[?7l\033[?1000h\033[?1006h'
     }
@@ -64,24 +95,6 @@ manager() (
         if [[ $1 == __update ]]; then ("$PIMUX_LAUNCHER" "$@") || true
         else (python_view "$@") || true; fi
         enter_manager
-    }
-    manager_windows() {
-        local target=$1 wid title program state path
-        # Sanitize C0/DEL before emitting records; ':' in POSIX classes is a tmux modifier separator.
-        while IFS=$'\t' read -r wid title program state path; do
-            roots+=("$target"); windows+=("$wid"); titles+=("$title"); states+=("$state")
-            programs+=("$program"); paths+=("$path"); counts+=(''); panes+=(''); pane_indices+=('')
-        done < <(tmux list-windows -t "$target" -F $'#{window_id}\t#{window_index}:#{s/[\001-\037\177]/ /:window_name}\t[#{s/[\001-\037\177]/ /:pane_current_command}]\t'"$PIMUX_PANE_STATE"$'\t#{s/[\001-\037\177]/ /:pane_current_path}')
-    }
-    manager_panes() {
-        local target=$1 wid title pane index program state path candidate
-        while IFS=$'\t' read -r wid title pane index program state path; do
-            candidate="${names[$target]} / $title / $index  $program  $path"
-            [[ -z $query || ${candidate,,} == *"${query,,}"* ]] || continue
-            roots+=("$target"); windows+=("$wid"); titles+=("$title"); states+=("$state")
-            panes+=("$pane"); pane_indices+=("$index")
-            programs+=("$program"); paths+=("$path"); counts+=('')
-        done < <(tmux list-panes -s -t "$target" -F $'#{window_id}\t#{window_index}:#{s/[\001-\037\177]/ /:window_name}\t#{pane_id}\t#{pane_index}\t[#{s/[\001-\037\177]/ /:pane_current_command}]\t'"$PIMUX_PANE_STATE"$'\t#{s/[\001-\037\177]/ /:pane_current_path}')
     }
     manager_navigation() {
         nav_visible=()
@@ -100,80 +113,75 @@ manager() (
         (( nav_offset <= i )) || nav_offset=$i
     }
     manager_render() {
-        local index finish search_mode chosen pin expand row_sid row_name focus_mode
-        finish=$((offset + visible))
-        (( finish <= count )) || finish=$count
-        search_mode=0; [[ $searching != true ]] || search_mode=1
-        focus_mode=0; [[ $nav_focus != true ]] || focus_mode=1
+        local index page_size opened='' prior_selected=$selected prior_offset=$offset prior_focus=$nav_focus
+        for index in "${!expanded[@]}"; do
+            [[ ${expanded[$index]} != 1 ]] || opened+=" $index"
+        done
         {
-            printf '%s\0' "$cols" "$rows" "$selected" "$count" "$search_mode" "$query" "$error" "$query_cursor" \
-                "$sidebar_width" "$focus_mode" "$nav_id" "$nav_offset" "${#nav_visible[@]}"
+            if [[ $repaint == true ]]; then printf '\n'; repaint=false; fi
+            printf '%s\0' "$PIMUX_LANGUAGE" "$cols" "$rows" "$selected" "$offset" "$visible" \
+                "$searching" "$query" "$query_cursor" "${error//$'\n'/ }" "$sidebar_width" "$nav_focus" \
+                "$nav_id" "$nav_offset" "$current" "$current_window" "$current_pane"
+            printf '%s' "$opened"
             for index in "${nav_visible[@]}"; do
-                printf '%s\0' "${nav_ids[index]}" "${nav_expanded[${nav_ids[index]}]:-0}"
+                printf '\0%s%s' "${nav_expanded[${nav_ids[index]}]:-0}" "${nav_ids[index]}"
             done
-            printf '%s\0' "$((finish - offset))"
-            for ((index=offset; index<finish; index++)); do
-                row_sid=${roots[index]}; row_name=${names[$row_sid]}
-                chosen=0; pin=0; expand=0
-                (( index != selected )) || chosen=1
-                [[ ${pinned[$row_name]:-} != 1 ]] || pin=1
-                [[ ${expanded[$row_sid]:-} != 1 ]] || expand=1
-                printf '%s\0' "$row_name" "${titles[index]}" "${programs[index]}" \
-                    "${paths[index]}" "${counts[index]}" "${panes[index]}" "${pane_indices[index]}" "${states[index]}" \
-                    "$expand" "$pin" "$chosen"
-            done
-        } | (python_view manager_ui)
+            printf '\n'
+        } >&"$ui_in"
+        read -r -u "$ui_out" count selected offset nav_focus server_pid page_size || return 1
+        if [[ $count == resize ]]; then
+            cols=$selected; rows=$offset; selected=$prior_selected; offset=$prior_offset; nav_focus=$prior_focus
+            return 0
+        fi
+        roots=(); windows=(); panes=(); pane_indices=()
+        for ((index=offset; index<offset+page_size; index++)); do
+            IFS='|' read -r -u "$ui_out" "roots[$index]" "windows[$index]" "panes[$index]" "pane_indices[$index]" || return 1
+        done
+        current=''; current_window=''; current_pane=''
+    }
+    manager_check_target() {
+        local sid=${roots[selected]} wid=${windows[selected]} pane=${panes[selected]}
+        local target="$sid:$wid" expected="$server_pid $sid" format='#{pid} #{session_id}'
+        if [[ -n $wid ]]; then
+            expected+=" $wid"; format+=' #{window_id}'
+        fi
+        if [[ -n $pane ]]; then
+            target+=".$pane"; expected+=" $pane"; format+=' #{pane_id}'
+        fi
+        [[ $(tmux display-message -p -t "$target" "$format" 2>/dev/null) == "$expected" ]]
+    }
+    finish_manager() {
+        [[ -z ${action_file:-} ]] || rm -f -- "$action_file"
+        restore_manager
+        exec {ui_in}>&-
+        wait "$ui_pid"
     }
     load_gpu
-    while IFS= read -r -d '' nav_identity && IFS= read -r -d '' nav_parent && IFS= read -r -d '' nav_key; do
-        nav_ids+=("$nav_identity"); nav_parents+=("$nav_parent"); nav_keys+=("$nav_key")
-    done < <(python_view navigation --dump home)
-    trap restore_manager EXIT
+    # Keep Rich and the tmux index warm for the lifetime of this manager only.
+    # Screen output goes directly to the TTY; fd 3 acknowledges completed frames.
+    exec {terminal_fd}>&1
+    coproc PIMUX_RENDER {
+        python_view manager_ui "${PIMUX_COMMAND[0]}" "$PIMUX_TARGET_SOCKET" \
+            "${PIMUX_PINS_FILE:-$HOME/.config/pimux/pinned-sessions}" 3>&1 >&"$terminal_fd"
+    }
+    ui_pid=$PIMUX_RENDER_PID; ui_in=${PIMUX_RENDER[1]}; ui_out=${PIMUX_RENDER[0]}
+    exec {terminal_fd}>&-
+    trap finish_manager EXIT
     trap 'exit 130' INT TERM HUP
     trap 'resized=true' WINCH
+    while IFS='|' read -r -u "$ui_out" nav_identity nav_parent nav_key && [[ -n $nav_identity ]]; do
+        nav_ids+=("$nav_identity"); nav_parents+=("$nav_parent"); nav_keys+=("$nav_key")
+    done
+    (( ${#nav_ids[@]} )) || return 1
     enter_manager
+    read -r rows cols < <(stty size)
     while :; do
         load_language
-        pinned=(); names=(); pinned_ids=(); other_ids=()
-        while IFS= read -r name; do [[ -z $name ]] || pinned[$name]=1; done < <(session_pin_names)
-        while read -r sid; do
-            name=$(tmux display-message -p -t "$sid:" '#{session_name}') || continue
-            names[$sid]=$name
-            if [[ ${pinned[$name]:-} == 1 ]]; then pinned_ids+=("$sid")
-            else other_ids+=("$sid"); fi
-        done < <(logical_sessions)
-        roots=(); windows=(); titles=(); programs=(); paths=(); counts=(); panes=(); pane_indices=(); states=()
-        for sid in "${pinned_ids[@]}" "${other_ids[@]}"; do
-            if [[ $searching == true || -n $query ]]; then
-                manager_panes "$sid"
-                continue
-            fi
-            # One query per session: window count and an x for each exited pane.
-            IFS=$'\t' read -r window_count exited < <(tmux display-message -p -t "$sid:" \
-                $'#{session_windows}\t#{W:#{P:#{?pane_dead,x,}}}') || continue
-            roots+=("$sid"); windows+=(''); titles+=(''); programs+=(''); paths+=(''); counts+=("$window_count"); panes+=(''); pane_indices+=('')
-            states+=("${#exited}")
-            [[ ${expanded[$sid]:-} != 1 ]] || manager_windows "$sid"
-        done
-        count=${#roots[@]}
-        if [[ $initial_focus == true ]]; then
-            initial_focus=false
-            (( count > 0 )) || nav_focus=true
-        fi
-        if [[ -n $current ]]; then
-            for ((i=0; i<count; i++)); do
-                if [[ ${roots[i]} == "$current" && ${windows[i]} == "$current_window" && ${panes[i]} == "$current_pane" ]]; then selected=$i; break; fi
-            done
-            current=''; current_window=''; current_pane=''
-        fi
-        (( selected < count )) || selected=$((count > 0 ? count - 1 : 0))
-        read -r rows cols < <(stty size)
         visible=$((rows > 8 ? rows - 8 : 1))
         sidebar_width=0; (( cols < 80 )) || sidebar_width=24
         manager_navigation
-        (( selected >= offset )) || offset=$selected
-        (( selected < offset + visible )) || offset=$((selected - visible + 1))
         manager_render
+        [[ $count != resize ]] || continue
         error=''
         key=''
         resized=false
@@ -279,20 +287,48 @@ manager() (
                 $'\e[3~') query="${query:0:query_cursor}${query:query_cursor+1}" ;;
                 $'\025') query=''; query_cursor=0 ;;
                 $'\013') query="${query:0:query_cursor}" ;;
-                $'\e') query=''; query_cursor=0; searching=false; selected=0; offset=0; continue ;;
-                ''|$'\e[A'|$'\eOA'|$'\e[B'|$'\eOB') ;;
+                $'\e') query=''; query_cursor=0; searching=false; selected=0; offset=$search_offset
+                    current=$search_root; current_window=$search_window; continue ;;
+                $'\004') key=d; navigation=true ;;
+                ''|$'\e[A'|$'\eOA'|$'\e[B'|$'\eOB'|$'\e[5~'|$'\e[6~') ;;
                 *)
                     if [[ ! $key =~ [[:cntrl:]] ]]; then
                         query="${query:0:query_cursor}$key${query:query_cursor}"; query_cursor=$((query_cursor + ${#key}))
                     fi ;;
             esac
-            case $key in
-                ''|$'\e[A'|$'\eOA'|$'\e[B'|$'\eOB') ;;
-                *) selected=0; offset=0; continue ;;
-            esac
+            if [[ $navigation != true ]]; then
+                case $key in
+                    ''|$'\e[A'|$'\eOA'|$'\e[B'|$'\eOB'|$'\e[5~'|$'\e[6~') ;;
+                    *) selected=0; offset=0; continue ;;
+                esac
+            fi
+        fi
+        if [[ $key == : || $key == $'\020' ]]; then
+            action_file=$(mktemp)
+            manager_view menu_ui "$action_file" --home
+            action_id=''
+            IFS= read -r action_id < "$action_file" || true
+            rm -f -- "$action_file"; action_file=''
+            key=''
+            for i in "${!nav_ids[@]}"; do
+                [[ ${nav_ids[i]} != "$action_id" ]] || key=${nav_keys[i]}
+            done
+            [[ -n $key ]] || continue
         fi
         case $key in
-            /) nav_focus=false; searching=true; query_cursor=${#query}; selected=0; offset=0 ;;
+            ''|a|d|p|x)
+                if (( count > 0 )) && ! manager_check_target; then
+                    repaint=true; error=$(tr_ui '目标已改变，请重新选择。')
+                    continue
+                fi ;;
+        esac
+        case $key in
+            /)
+                if [[ -z $query ]]; then
+                    search_root=${roots[selected]:-}; search_window=${windows[selected]:-}; search_offset=$offset
+                fi
+                nav_focus=false; searching=true; query_cursor=${#query}; selected=0; offset=0 ;;
+            r|$'\014') repaint=true ;;
             s) nav_focus=false ;;
             u) manager_view __update ;;
             q|$'\e') return ;;
@@ -306,11 +342,15 @@ manager() (
                 elif [[ $key == e ]]; then manager_view environment_ui "${context[@]}"
                 else manager_view proxy_ui "${context[@]}"; fi
                 ;;
-            b) manager_view hosts manage ;;
+            b) PIMUX_RETURN_LOCAL=1 manager_view hosts manage ;;
             g) manager_view gpu ;;
             f) manager_view disk ;;
             t) manager_view ports ;;
             '?') manager_view utility_ui help "${PIMUX_COMMAND[0]}" "$PIMUX_TARGET_SOCKET" ;;
+            $'\e[5~') selected=$((selected > visible ? selected - visible : 0)) ;;
+            $'\e[6~') selected=$((selected + visible)) ;;
+            $'\e[H'|$'\eOH'|$'\e[1~'|$'\e[7~') selected=0 ;;
+            $'\e[F'|$'\eOF'|$'\e[4~'|$'\e[8~') selected=$((count > 0 ? count - 1 : 0)) ;;
             $'\e[A'|$'\eOA'|k) (( selected == 0 )) || selected=$((selected - 1)) ;;
             $'\e[B'|$'\eOB'|j) (( selected + 1 >= count )) || selected=$((selected + 1)) ;;
             $'\e[C'|$'\eOC'|l) (( count == 0 )) || expanded[${roots[selected]}]=1 ;;
@@ -340,6 +380,7 @@ manager() (
                 fi
                 ;;
             n)
+                repaint=true
                 printf '\033[?1000l\033[?1006l\033[%s;1H\033[2K\033[?25h' "$rows"
                 stty "$terminal_mode"
                 suggestion=$(printf '%s' "${PWD##*/}" | sed 's/[.:$#{}[:cntrl:]]/-/g; s/^-*//')
@@ -349,7 +390,7 @@ manager() (
                 printf '\033[?25l\033[?1000h\033[?1006h'
                 [[ -n $name ]] || continue
                 if root=$(ensure_session "$name" 2>&1); then
-                    restore_manager; trap - EXIT
+                    trap - EXIT; finish_manager
                     connect_session "$root" '' "$client"
                     return
                 fi
@@ -357,15 +398,12 @@ manager() (
                 ;;
             '')
                 (( count > 0 )) || continue
-                pane=${panes[selected]}
-                if [[ -n $pane ]] && [[ $(tmux display-message -p -t "$pane" '#{window_id}' 2>/dev/null) != "${windows[selected]}" ]]; then
-                    error=$(tr_ui '分屏已关闭或移出，请重新选择。'); continue
-                fi
-                restore_manager; trap - EXIT
+                trap - EXIT; finish_manager
                 connect_session "${roots[selected]}" "${windows[selected]}" "$client" "${panes[selected]}"
                 return
                 ;;
             x)
+                repaint=true
                 (( count > 0 )) || continue
                 sid=${roots[selected]}; wid=${windows[selected]}
                 printf '\033[%s;1H\033[2K\033[1m' "$rows"
@@ -373,22 +411,16 @@ manager() (
                 if [[ -n $pane ]]; then
                     printf_ui ' 关闭分屏 %s 及其中的程序，影响所有连接？[y/N] ' "${pane_indices[selected]}"
                 elif [[ -z $wid ]]; then
-                    name=$(tmux display-message -p -t "$sid:" '#{session_name}')
+                    name=$(tmux display-message -p -t "$sid:" $'#{s/[\001-\037\177]/ /:session_name}')
                     printf_ui ' 关闭会话 %s 及其全部窗口，影响所有连接？[y/N] ' "$name"
                 else
-                    name=$(tmux display-message -p -t "$sid:$wid" '#{window_name}')
+                    name=$(tmux display-message -p -t "$sid:$wid" $'#{s/[\001-\037\177]/ /:window_name}')
                     printf_ui ' 关闭窗口 %s，影响所有连接？[y/N] ' "$name"
                 fi
                 printf '\033[0m'
                 answer=''; read_ui_key && answer=$PIMUX_KEY
                 [[ $answer == y ]] || continue
-                if [[ -n $pane ]]; then
-                    tmux kill-pane -t "$pane" || error=$(tr_ui '分屏已关闭或不存在。')
-                elif [[ -z $wid ]]; then
-                    close_session "$sid" || error=$(tr_ui '会话已关闭或不存在。')
-                else
-                    tmux kill-window -t "$sid:$wid" || error=$(tr_ui '窗口已关闭或不存在。')
-                fi
+                manager_close "$server_pid" "$sid" "$wid" "$pane" || error=$(tr_ui '目标已改变，请重新选择。')
                 ;;
         esac
     done

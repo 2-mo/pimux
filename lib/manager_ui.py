@@ -3,16 +3,18 @@
 
 from dataclasses import dataclass, replace
 import os
+from pathlib import Path
+import subprocess
 import sys
 import time
 
 from rich.console import Group
 from rich.cells import cell_len
-from rich.table import Column, Table
 from rich.text import Text
 
-from gpu_ui import TITLE_STYLE, console, input_field, key_hints, screen, tr
+from gpu_ui import ScreenPainter, TITLE_STYLE, console, input_field, key_hints, screen, tr
 from inspect_ui import text
+from session_index import snapshot
 from navigation import entries as navigation_entries, row as navigation_row
 
 TEXT = "#d8dce4"
@@ -81,6 +83,17 @@ def state_label(entry, now=None):
     return Text("")
 
 
+def columns(*cells, gap=0):
+    """Join fixed-width cells directly. Each label belongs to this frame."""
+    line = Text(no_wrap=True, overflow="ellipsis")
+    for index, (label, width) in enumerate(cells):
+        if gap and index:
+            line.append(" " * gap)
+        label.truncate(max(1, width), overflow="ellipsis", pad=True)
+        line.append_text(label)
+    return line
+
+
 def entry_row(entry, width, *, searching=False, state_column=False):
     row = text("▌" if entry.selected else " ", CYAN)
     if not entry.name:
@@ -104,22 +117,19 @@ def entry_row(entry, width, *, searching=False, state_column=False):
     row.no_wrap, row.overflow = True, "ellipsis"
     program_width = 16 if width >= 64 else min(12, max(7, width // 4))
     name_width = max(1, min(44, width * 2 // 5)) if width >= 64 else max(1, width - program_width - 2)
-    columns = [Column(width=name_width, no_wrap=True, overflow="ellipsis"),
-               Column(width=program_width, no_wrap=True, overflow="ellipsis")]
-    cells = [row, text(entry.program, GREEN if entry.program not in {"[]", "[bash]", "[zsh]", "[sh]"} else MUTED)]
+    program = text(entry.program, GREEN if entry.program not in {"[]", "[bash]", "[zsh]", "[sh]"} else MUTED)
+    cells = [(row, name_width), (program, program_width)]
     if width >= 64:
-        # Rows share the state column whenever any visible row needs it.
-        state_width = 11 if state_column else 0
+        # Reserve the same columns on every visible row to keep paths aligned.
         if state_column:
-            columns.append(Column(width=state_width, no_wrap=True, overflow="ellipsis"))
-            cells.append(state_label(entry))
-        columns.append(Column(ratio=1, no_wrap=True, overflow="ellipsis"))
-        cells.append(text(path_label(entry.path, max(1, width - name_width - program_width - state_width
-                                                     - 4 - 2 * state_column)),
-                          "#b0bacb" if entry.selected else MUTED))
-    table = Table.grid(*columns, padding=(0, 2), expand=True)
-    table.add_row(*cells, style=SELECTED if entry.selected else "")
-    return table
+            cells.append((state_label(entry), 11))
+        path_width = max(1, width - sum(size + 2 for _, size in cells))
+        path = text(path_label(entry.path, path_width), "#b0bacb" if entry.selected else MUTED)
+        cells.append((path, path_width))
+    line = columns(*cells, gap=2)
+    if entry.selected:
+        line.stylize(SELECTED)
+    return line
 
 
 def render(entries, navigation, *, width, height, selected, count, query="", searching=False, error="",
@@ -128,7 +138,7 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     heading.append(" · ", style=MUTED)
     heading.append(tr("Session manager", "会话管理"), style=TEXT)
     heading.no_wrap, heading.overflow = True, "ellipsis"
-    position = text(f"[{selected + 1 if count else 0}/{count}] ", MUTED)
+    position = text(f" [{selected + 1 if count else 0}/{count}]", MUTED)
     search_width = max(1, width - position.cell_len)
     search = text(" / ", "color(215)")
     if searching:
@@ -136,10 +146,9 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     elif query:
         search.append_text(text(query, CYAN))
     else:
-        search.append(tr("Find a pane by project, program or path", "按项目、程序或目录搜索分屏"), style=MUTED)
+        search.append(tr("Search by project, program or path", "按项目、程序或目录搜索分屏"), style=MUTED)
     search.no_wrap, search.overflow = True, "ellipsis"
-    search_bar = Table.grid(Column(width=search_width), Column(width=position.cell_len, justify="right"), expand=True)
-    search_bar.add_row(search, position)
+    search_bar = columns((search, search_width), (position, position.cell_len))
     main_width = width - sidebar_width - 2 if sidebar_width else width
     menu_heading = text(" " + tr("Menu", "菜单"), "bold " + (CYAN if nav_focused else PURPLE))
     menu_heading.append(" · Tab", style=MUTED)
@@ -170,12 +179,12 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
                                        [(" n", tr("new session", "新建会话")), ("Enter", tr("confirm", "确认"))])])
     body = [heading, search_bar]
     if sidebar_width:
-        grid = Table.grid(Column(width=sidebar_width), Column(width=2), Column(width=main_width), padding=0)
-        grid.add_row(menu_heading, text("│ ", MUTED), sessions_heading)
+        body.append(columns((menu_heading, sidebar_width), (text("│ ", MUTED), 2),
+                            (sessions_heading, main_width)))
         for index in range(max(len(tree), len(session_rows))):
-            grid.add_row(tree[index] if index < len(tree) else Text(""), text("│ ", "#424b5c"),
-                         session_rows[index] if index < len(session_rows) else Text(""))
-        body.append(grid)
+            left = tree[index] if index < len(tree) else Text()
+            right = session_rows[index] if index < len(session_rows) else Text()
+            body.append(columns((left, sidebar_width), (text("│ ", "#424b5c"), 2), (right, main_width)))
     elif nav_focused:
         body.extend([menu_heading, *tree])
     else:
@@ -189,6 +198,7 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
         hints = [("↑↓", tr("select", "选择")), ("Enter", tr("open", "进入")), ("Esc", tr("clear", "清除"))]
         if width >= 80:
             hints.insert(1, ("←→", tr("edit", "编辑")))
+            hints.insert(-1, ("Ctrl-d", tr("preview", "预览")))
     else:
         hints = [("Tab", tr("menu", "菜单")), ("/", tr("search", "搜索")), ("Enter", tr("open", "进入"))]
         hints.append(("q", tr("back", "返回")))
@@ -199,6 +209,8 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
         else:
             hints = [("Tab", tr("menu", "菜单")), ("/", tr("find", "搜索")),
                      ("Enter", tr("open", "进入")), ("q", "")]
+    if not searching:
+        hints.insert(1, (":", tr("actions", "操作")))
     focused = next((entry for entry in entries if entry.selected), None)
     message = text(error, "red") if error else text(
         " " + focused.path if focused and focused.path and main_width < 64 and not nav_focused else
@@ -207,41 +219,126 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     message.no_wrap, message.overflow = True, "ellipsis"
     if not error and not nav_focused and not searching:
         actions = [("n", tr("new session", "新建会话"))]
+        if not focused:
+            actions.extend([("b", tr("servers", "远程服务器")), ("?", tr("help", "帮助"))])
         if focused:
             target = (tr("pane", "分屏") if focused.pane else
                       tr("window", "窗口") if focused.name else tr("session", "会话"))
             actions.append(("x", tr(f"close {target} (confirm)", f"关闭{target}（确认）")))
-            if focused.name and width >= 80:
+            if width >= 65:
                 actions.append(("d", tr("preview", "预览")))
+            if width >= 80:
+                actions.append(("p", tr("unpin" if focused.pinned else "pin", "取消置顶" if focused.pinned else "置顶")))
         message = Group(message, key_hints(actions)) if focused and focused.path and main_width < 64 else key_hints(actions)
     return screen(Group(*body), key_hints(hints), width, height, message=message)
 
 
-def main():
-    fields = iter(part.decode(errors="replace") for part in sys.stdin.buffer.read().split(b"\0")[:-1])
+def read_pins(path, socket):
     try:
-        width, height, selected, count, searching = (int(next(fields)) for _ in range(5))
-        query, error = next(fields), next(fields)
-        query_cursor = int(next(fields))
-        sidebar_width, nav_focused = int(next(fields)), next(fields) == "1"
-        nav_selected, nav_offset = next(fields), int(next(fields))
-        navigation = [(next(fields), next(fields) == "1") for _ in range(int(next(fields)))]
-        entries = []
-        for _ in range(int(next(fields))):
-            session, name, program, path, windows, pane, pane_index, state = (
-                next(fields).replace("\n", "?").replace("\t", "?") for _ in range(8))
-            expanded, pinned, chosen = (next(fields) == "1" for _ in range(3))
-            entries.append(Entry(session, name, program, path, windows, expanded, pinned, chosen, pane, pane_index, state))
-    except (ValueError, StopIteration):
-        return 2
+        rows = Path(path).read_text(errors="replace").split("\n")
+    except OSError:
+        return set()
+    return {row.partition("\t")[2] for row in rows if row.startswith(socket + "\t")}
+
+
+def session_rows(sessions, pins, expanded, query, searching):
+    """Pair display entries with immutable action targets, including hidden panes."""
+    result = []
+    for sid, panes in sorted(sessions.items(), key=lambda item: item[1][0].session not in pins):
+        name = panes[0].session
+        pin = name in pins
+        if not searching:
+            count = len({pane.window_id for pane in panes})
+            entry = Entry(name, "", "", "", str(count), sid in expanded, pin, False,
+                          state=str(sum(pane.exited for pane in panes)))
+            result.append(((sid, "", ""), entry))
+            if sid not in expanded:
+                continue
+        for pane in panes:
+            if not (pane.matches(query) if searching else pane.active):
+                continue
+            target = (sid, pane.window_id, pane.pane_id if searching else "")
+            state = ":".join((str(int(pane.exited)), "" if pane.exit_status is None else str(pane.exit_status),
+                              str(pane.activity or ""), pane.mouse))
+            result.append((target, Entry(name, f"{pane.window_index}:{pane.window}", f"[{pane.program}]",
+                                         pane.path, "", False, pin, False, target[2], str(pane.pane_index), state)))
+    return result
+
+
+class FramePainter(ScreenPainter):
+    """Reuse a single tmux read during a burst of navigation or typing.
+
+    Reread on explicit refresh, any screen transition, or after 60 ms.
+    Actions always revalidate IDs directly with the server in the launcher.
+    """
+    sampled = None
+
+    def panes(self, binary, socket):
+        if self.sampled is None or time.monotonic() - self.sampled >= .06:
+            self.index = snapshot(binary, socket)
+            self.sampled = time.monotonic()
+        return self.index
+
+
+def draw_frame(request, binary, socket, pins, control, painter):
+    (language, width, height, selected, offset, visible, searching, query, cursor, error,
+     sidebar, focus, nav_id, nav_offset, sid, wid, pane, expanded, *nodes) = request
+    os.environ["PIMUX_LANGUAGE"] = language
+    width, height, selected, offset, visible = map(int, (width, height, selected, offset, visible))
+    navigation = [(node[1:], node[0] == "1") for node in nodes]
+    try:
+        server, sessions = painter.panes(binary, socket)
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        server, sessions = None, {}
+        error = tr("Could not read sessions. Press r to refresh or run pimux doctor.",
+                   "无法读取会话。按 r 刷新，或运行 pimux doctor。")
+    rows = session_rows(sessions, read_pins(pins, socket), set(expanded.split()), query,
+                        searching == "true" or bool(query))
+    if sid:
+        selected = next((i for i, (target, _) in enumerate(rows) if target == (sid, wid, pane)), selected)
+    selected = min(selected, max(0, len(rows) - 1))
+    offset = max(0, selected - visible + 1, min(offset, selected, len(rows) - visible))
+    if focus == "auto":
+        focus = "false" if rows else "true"
+    page = rows[offset:offset + visible]
+    entries = [replace(entry, selected=i == selected) for i, (_, entry) in enumerate(page, offset)]
     with console.capture() as capture:
         console.print(render(entries, navigation, width=width, height=height, selected=selected,
-                             count=count, query=query, searching=bool(searching), error=error,
-                             sidebar_width=sidebar_width, nav_focused=nav_focused,
-                             nav_selected=nav_selected, nav_offset=nav_offset, query_cursor=query_cursor), end="")
-    sys.stdout.write("\033[H\033[2J" + capture.get().rstrip("\n"))
+                             count=len(rows), query=query, searching=searching == "true", error=error,
+                             sidebar_width=int(sidebar), nav_focused=focus == "true", nav_selected=nav_id,
+                             nav_offset=int(nav_offset), query_cursor=int(cursor)), end="", width=width)
+    painter.paint(capture.get().rstrip("\n"), width, height, 3 + selected - offset)
+    # Only machine IDs cross back to Bash. A click acts on the exact row *drawn*,
+    # even if another client has since renamed a window or reordered the list.
+    print(len(rows), selected, offset, focus, server or 0, len(page), file=control)
+    for target, entry in page:
+        print("|".join((*target, entry.pane_index)), file=control)
+    control.flush()
+
+
+def main(binary, socket, pins):
+    # Bash owns terminal input and lifecycle. Its coprocess pipe (fd 3) only
+    # carries navigation metadata and frame acknowledgements, never screen text.
+    with os.fdopen(3, "w") as control:
+        for node in navigation_entries("home"):
+            print("|".join((node.identity, node.parent, node.key)), file=control)
+        print("", file=control, flush=True)
+        painter = FramePainter()
+        for line in sys.stdin.buffer:
+            if line == b"\n":
+                painter = FramePainter()
+                continue
+            request = line.rstrip(b"\n").decode(errors="replace").split("\0")
+            try:
+                cols, rows = os.get_terminal_size(sys.stdout.fileno())
+            except OSError:
+                cols = rows = 0
+            if cols and rows and request[1:3] != [str(cols), str(rows)]:
+                print("resize", cols, rows, file=control, flush=True)
+                continue
+            draw_frame(request, binary, socket, pins, control, painter)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(*sys.argv[1:]))

@@ -1,79 +1,55 @@
 # PiMux
 
-A tmux workspace for research and project development.
+Find a Linux server, check GPU memory, and step back into a running tmux pane from your terminal. Use PiMux locally on Linux or manage several hosts from a Mac.
 
-[简体中文](docs/README.zh-CN.md)
+[Website](https://2-mo.github.io/pimux/) · [Quick start](docs/quickstart.md) · [Keyboard shortcuts](docs/shortcuts.md) · [简体中文](docs/README.zh-CN.md)
 
-![PiMux workspace: training, logs and a styled shell in split panes, with the current directory, proxy status and GPU activity](docs/screenshots/workspace.png)
+![PiMux with a server list, a running experiment and a log pane selected](docs/screenshots/servers.svg)
 
-## Install · Linux
+## Install
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh | bash && export PATH="$HOME/.local/bin:$PATH"
-```
+The examples below install **current main**. The [Linux stable release](https://github.com/2-mo/pimux/releases/latest) follows a separate release cycle. For the server manager in this guide, use main or the updated [Homebrew preview](docs/macos.md).
 
-On Debian/Ubuntu, missing tmux and terminal dependencies are installed automatically.
+### macOS
 
-## Install · macOS beta
+Already using `pimux-preview`? Run `brew update && brew upgrade 2-mo/pimux/pimux-preview` to stay on Homebrew. Check `type -a pimux` if an older command still opens.
 
-For the latest multi-server manager on an Apple silicon Mac with macOS 15+ and Homebrew, run
+Use an Apple silicon Mac with macOS 15+, Git and [Homebrew](https://brew.sh/). The installer opens the server picker in an interactive terminal.
 
 ```sh
-wget -O install-pimux.sh https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh
-bash install-pimux.sh
+curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh -o install-pimux.sh &&
+  bash install-pimux.sh
 ```
 
-The installer opens the remote server manager. Run the same commands to update from `main`. The [Mac guide](docs/macos.md) also covers the packaged Homebrew beta.
+### Linux
 
-## Use
+Use Git and Bash. The installer checks terminal dependencies and asks before changing apt packages.
 
-```bash
-pimux
+```sh
+curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o install-pimux.sh &&
+  bash install-pimux.sh --main
 ```
 
-- Press `n` to create a session; `/` searches projects, programs and paths, and Enter jumps to the selected pane.
-- Use the grouped menu for **GPU, disk, IP, ports, proxy and settings**. `Tab` switches to it; `q` returns.
-- Inside a session: press and release `Ctrl-a`, then `-` / `v` to split top/bottom or left/right, `h` for the menu, or `d` to detach and keep tasks running.
-- Let your agent organize experiment terminals with `pimux tmux`: [background management](docs/agents.md).
+Open a new terminal or run `export PATH="$HOME/.local/bin:$PATH"`. See [installation, updates and removal](docs/install.md) for dependencies, shell changes and the stable channel.
 
-## Terminal contrast
+## Get back to work
 
-PiMux uses your terminal’s normal foreground when its background is unknown, so light and dark profiles both stay readable. Outside tmux, `auto` also accepts a conventional `COLORFGBG` light/dark palette hint; this is not an exact background measurement. Inside tmux that hint is ignored because the server may have inherited it from a different client. No terminal queries are sent and no keyboard input is consumed.
+| On a Mac | On a Linux host |
+| --- | --- |
+| Run `pimux`. Search your existing SSH aliases with `/`. | Run `pimux` to browse, or `pimux -n vision` to start a project. |
+| `Enter` connects. Search a session, directory or command with `/`. | Use `/` to find a pane, `d` to preview it and `Enter` to open it. |
+| `g` shows this host's resources. `G` compares connected hosts. | Press `Ctrl-a`, release it, then `g` for the local GPU dashboard. |
+| `Enter` attaches. Detach with the remote tmux binding, commonly `Ctrl-b` then `d`. | `Ctrl-a` then `d` detaches. Run `pimux -n vision` to return. |
 
-- `pimux theme` shows the preference, resolved palette and source.
-- `pimux theme light` or `pimux theme dark` saves an explicit palette; `pimux theme auto` restores automatic/default-foreground behavior.
-- `PIMUX_THEME=light pimux` overrides the saved preference for that process (`auto` and `dark` also work).
+Use `pimux local` or `pimux hosts manage` on either platform. Set your default with `pimux home local`, `pimux home servers` or `pimux home auto`. Change language with `pimux language zh` or `pimux language en`.
 
-Preferences are saved in `~/.config/pimux/theme`. Reopen the manager or popup to apply changes; sessions and running tasks are not restarted. All PiMux views share the palette. `NO_COLOR` keeps selection emphasis without colored text. The tmux status bar retains its paired dark background and readable foreground.
+Browsing server names stays local. Each connection uses system OpenSSH. A remote workspace needs Linux, Python 3.10+, tmux 3.2+ and a verified SSH host key. PiMux runs its helper in memory. Detaching keeps processes on the host. Closing a shared session ends its programs for all clients.
 
-## Update
+## Guides
 
-Linux:
+- [Start your first session](docs/quickstart.md) and [learn the local tools](docs/guide.md)
+- [Manage remote sessions](docs/hosts.md) and [diagnose ProxyJump, Tailscale and tunnels](docs/networking.md)
+- [Run experiments across servers](docs/research.md) and [work with a coding agent](docs/agents.md)
+- [Troubleshoot installation, lost connections and missing sessions](docs/troubleshooting.md)
 
-```bash
-pimux update
-```
-
-For the Mac beta, use `brew update && brew upgrade 2-mo/pimux/pimux-preview`; uninstall with `brew uninstall 2-mo/pimux/pimux-preview`. See the [Mac guide](docs/macos.md) for runtime and session caveats.
-
-## See it in action
-
-Demo workspace and sample GPU telemetry.
-
-**Find windows by project, command or path; keep tools in one menu.**
-
-![Session manager with searchable sessions, running programs and directories](docs/screenshots/manager.png)
-
-**Spot free GPUs and inspect full process commands.**
-
-![GPU utilization, memory, history and process command details](docs/screenshots/gpu.png)
-
-**Save environment defaults; keep sensitive values masked.**
-
-![Environment defaults, inherited values and a masked token](docs/screenshots/environment.png)
-
-**Enable, disable or edit your proxy in one place.**
-
-![Proxy settings showing the saved address, terminal state and available actions](docs/screenshots/proxy.png)
-
-[Full guide](https://github.com/2-mo/pimux/blob/main/docs/guide.md) · [Changelog](docs/CHANGELOG.md) · [Apache-2.0](LICENSE)
+[Changes](docs/CHANGELOG.md) · [Development](docs/development.md) · [Apache-2.0](LICENSE)

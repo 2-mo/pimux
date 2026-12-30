@@ -216,20 +216,48 @@ def test_network_public_lookup_bypasses_proxies_and_validates_address(monkeypatc
 
 
 def test_network_optional_tailscale_uses_only_this_devices_addresses(monkeypatch):
-    monkeypatch.setattr(network.shutil, "which", lambda name: "/usr/bin/tailscale")
-    monkeypatch.setattr(network, "read_json", lambda command: {
+    monkeypatch.setattr(network, "tailscale_binary", lambda: "/usr/bin/tailscale")
+    monkeypatch.setattr(network, "read_json", lambda command, **opts: {
         "BackendState": "Running", "Self": {"DNSName": "research.tail-demo.ts.net.", "TailscaleIPs": ["100.93.12.8"]},
         "Peer": {"other": {"TailscaleIPs": ["100.93.12.99"]}},
     })
     status = network.read_tailscale()
     assert status["name"] == "research.tail-demo.ts.net"
     assert [str(address) for address in status["addresses"]] == ["100.93.12.8"]
-    def unavailable(command):
+    def unavailable(command, **opts):
         raise RuntimeError("daemon unavailable")
     monkeypatch.setattr(network, "read_json", unavailable)
     assert network.read_tailscale() is None
-    monkeypatch.setattr(network.shutil, "which", lambda name: None)
+    monkeypatch.setattr(network, "tailscale_binary", lambda: None)
     assert network.read_tailscale() is None
+
+
+def test_tailscale_mac_bundle_and_path_use_cli_mode_only_in_the_child(tmp_path, monkeypatch):
+    import host_runtime
+    import ssh_route
+    bundled = tmp_path / "Test App.app" / "Contents/MacOS/Tailscale"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text("""#!/bin/sh
+test "$TAILSCALE_BE_CLI" = 1 && test "$*" = "status --json" || exit 1
+echo '{"BackendState":"Running","Self":{"DNSName":"local.test."},"Peer":{"id":{"Active":true,"Relay":"sea","DNSName":"lab.test."}}}'
+""")
+    bundled.chmod(0o755)
+    monkeypatch.setattr(host_runtime, "MAC_TAILSCALE", bundled)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("TAILSCALE_BE_CLI", "0")
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert host_runtime.tailscale_binary() is None
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert host_runtime.tailscale_binary() == str(bundled)
+    assert network.read_tailscale()["name"] == "local.test"
+    assert ssh_route.tailscale_status("lab", None) == "derp"
+    cli = tmp_path / "tailscale"
+    cli.symlink_to(bundled)
+    assert host_runtime.tailscale_binary() == str(cli)
+    assert ssh_route.tailscale_status("other", None) == "unmatched"
+    assert os.environ["TAILSCALE_BE_CLI"] == "0"
+    bundled.chmod(0o644)
+    assert host_runtime.tailscale_binary() is None
 
 
 def test_listener_parser_handles_ipv6_multiple_owners_and_hidden_pids():
@@ -430,14 +458,48 @@ def test_manager_marks_exited_silent_and_mouse_left_on_panes(monkeypatch):
     assert label("", "2", name="") == "  2 exited"
 
 
-def test_manager_protocol_carries_pane_state(monkeypatch, capsys):
+def test_manager_protocol_carries_pane_state(monkeypatch, capsys, tmp_path):
+    from session_index import parse_rows
+
     monkeypatch.delenv("PIMUX_LANGUAGE", raising=False)
-    fields = ["100", "20", "0", "1", "0", "", "", "0", "0", "0", "manager", "0", "0", "1",
-              "work", "1:train", "[python]", "/srv", "", "", "", "1:2:0:000", "0", "0", "1"]
-    stream = io.BytesIO(("\0".join(fields) + "\0").encode())
-    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=stream))
-    assert manager_ui.main() == 0
+    data = b"55\t$2\twork\t\t\t@3\t1\ttrain\t%4\t0\t1\tpython\t/srv\t1\t2\t0\t000\n"
+    monkeypatch.setattr(manager_ui, "snapshot", lambda *_: parse_rows(data))
+    fields = ["en", "100", "20", "1", "0", "12", "false", "", "0", "", "0",
+              "auto", "manager", "0", "", "", "", "$2"]
+    control = io.StringIO()
+    manager_ui.draw_frame(fields, "tmux", "/isolated", tmp_path / "pins", control, manager_ui.FramePainter())
     assert "exit 2" in capsys.readouterr().out
+    assert control.getvalue().splitlines() == ["2 1 0 false 55 2", "$2|||", "$2|@3||0"]
+
+
+@pytest.mark.parametrize("width", [40, 64, 80, 90, 110, 160])
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_manager_search_keeps_wide_labels_in_one_clickable_row(monkeypatch, width, language):
+    from rich.cells import cell_len
+
+    monkeypatch.setenv("PIMUX_LANGUAGE", language)
+    monkeypatch.setenv("PIMUX_THEME", "dark")
+    sidebar = 24 if width >= 80 else 0
+    entries = [
+        manager_ui.Entry(name, "1:train", "[python]", "/data/实验/runs", "", False, False,
+                         selected, "%3", "1", state)
+        for name, selected, state in [("训练" * 30, True, "1:7::0"), ("work", False, "0:::0")]
+    ]
+    body = manager_ui.render(entries, [("workspace", True), ("manager", False)], width=width,
+                             height=14, selected=0, count=2, query="python", searching=True,
+                             sidebar_width=sidebar)
+    console = Console(width=width)
+    lines = console.render_lines(body, console.options, pad=False)
+    rows = ["".join(segment.text for segment in line) for line in lines]
+    assert rows[1].endswith(" [1/2]")
+    assert [i for i, row in enumerate(rows) if "[python]" in row] == [3, 4]
+    assert cell_len(rows[3].split("[python]")[0]) == cell_len(rows[4].split("[python]")[0])
+    left = sidebar + 2 if sidebar else 0
+    assert cell_len(rows[3].split("▌")[0]) == left and "…" in rows[3]
+    assert all(cell_len(row) <= width for row in rows)
+    if width - left >= 64:
+        assert ("退出 7" if language == "zh" else "exit 7") in rows[3]
+        assert all(row.rstrip().endswith("/runs") for row in rows[3:5])
 
 
 @pytest.mark.parametrize("url", ["", "host:99999", "ftp://host:1234", "http://host:0", "http://host/path", "http://host?x=y", "http://bad host:80"])
@@ -640,3 +702,57 @@ def test_window_preview_preserves_multiline_program_name(monkeypatch):
     assert blocks[0][0].plain == text('%1 · PID 101 · ' + program).plain
     assert blocks[0][1].plain == 'Process alive · last command exit 7'
     assert blocks[0][2].plain == 'Cwd: /work/child'
+
+
+def test_search_actions_across_languages_without_triggering_shortcuts(tmp_path, monkeypatch):
+    result = tmp_path / "result"
+    monkeypatch.setenv("PIMUX_LANGUAGE", "en")
+    menu = Menu(result)
+    menu.expanded.clear()
+    menu.selected = "network"
+    assert not menu.on_key(":")
+    for key in "qjx":
+        assert not menu.on_key(key)
+    assert menu.choices() == [] and not menu.on_key("KEY_ENTER")
+    menu.render(38, 8)
+    assert not result.exists()
+    assert not menu.on_key("KEY_ESCAPE")
+    assert menu.selected == "network" and not menu.expanded
+    menu.on_key(":")
+    for key in "资源 磁盘":
+        assert not menu.on_key(key)
+    assert menu.selected == "disk"
+    assert menu.on_key("KEY_ENTER") and result.read_text() == "disk\n"
+
+    monkeypatch.setenv("PIMUX_LANGUAGE", "zh")
+    home = Menu(result, home=True)
+    for key in "network ports":
+        assert not home.on_key(key)
+    assert home.selected == "ports"
+    home.render(44, 9)
+    assert home.on_key(SimpleNamespace(name="MOUSE_LEFT", mouse_xy=(4, 2)))
+    assert result.read_text() == "ports\n"
+    assert all(item.identity != "close-pane" for item in Menu(result, home=True).choices())
+
+
+def test_palette_cursor_edit_and_cancel_never_send_an_action(tmp_path):
+    result = tmp_path / "result"
+    view = Menu(result, home=True)
+    for key in ["p", "r", "o", "y", "KEY_LEFT", "x"]:
+        assert not view.on_key(key)
+    assert view.selected == "proxy"
+    assert view.on_key("KEY_ESCAPE")
+    assert not result.exists()
+
+
+def test_local_repaint_omits_unchanged_rows_and_resets_on_resize(capsys):
+    painter = manager_ui.FramePainter()
+    first = "PiMux\nfiltered\nunmoved-session\nother-session\nlong label"
+    painter.paint(first, 56, 5, 4)
+    assert capsys.readouterr().out.endswith(first)
+    painter.paint(first.replace("long label", "next"), 56, 5, 4)
+    delta = capsys.readouterr().out
+    assert "unmoved-session" not in delta and "\033[2J" not in delta
+    assert "\033[5;1H\033[2Knext" in delta
+    painter.paint(first, 80, 5, 3)
+    assert capsys.readouterr().out.endswith(first)

@@ -196,14 +196,17 @@ def decode_snapshot(wire, host, request_id, public_fingerprint=None):
         raise ProtocolError('Invalid snapshot: ' + str(error)) from None
 
 
-def ssh_command(host):
+def ssh_command(host, *, workspace=False):
     from ssh_hop import credential_policy
     validate_host(host)
+    # A live workspace carries attached terminals. Give a brief Wi-Fi stall
+    # time to clear without extending deadlines for one-off inspections.
+    interval, missed = (5, 3) if workspace else (1, 1)
     options = [*credential_policy(), 'BatchMode=yes', 'StrictHostKeyChecking=yes', 'UpdateHostKeys=no',
                'ForwardAgent=no', 'ClearAllForwardings=yes', 'PermitLocalCommand=no',
                'ControlMaster=no', 'ControlPath=none', 'RemoteCommand=none',
                'ConnectionAttempts=1', 'ConnectTimeout=' + str(math.ceil(host['timeout'])),
-               'ServerAliveInterval=1', 'ServerAliveCountMax=1', 'LogLevel=DEBUG1']
+               f'ServerAliveInterval={interval}', f'ServerAliveCountMax={missed}', 'LogLevel=DEBUG1']
     profile_mode = 'ssh_config' in host
     argv = ['/usr/bin/ssh', '-F', host['ssh_config'] if profile_mode else '/dev/null', '-T']
     if not profile_mode:
@@ -220,7 +223,7 @@ def ssh_command(host):
     return argv + ['-p', str(host['port']), '-l', host['user'], '--', host['address'], REMOTE_COMMAND]
 
 
-async def exchange(argv, payload, timeout, env=None):
+async def exchange(argv, payload, timeout, env=None, *, cancel=None):
     # Own OS pipe descriptors directly. Closing them after kill cannot depend
     # on asyncio StreamReader flow control or a child keeping a pipe open.
     process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -235,6 +238,8 @@ async def exchange(argv, payload, timeout, env=None):
     deadline = time.monotonic() + timeout
     try:
         while selector.get_map() or process.poll() is None:
+            if cancel is not None and cancel.is_set():
+                raise ConnectionAbortedError('Request cancelled')
             if time.monotonic() >= deadline: raise TimeoutError('Host snapshot deadline exceeded')
             for key, event in selector.select(0):
                 if event == selectors.EVENT_WRITE:
@@ -267,22 +272,30 @@ async def exchange(argv, payload, timeout, env=None):
         except subprocess.TimeoutExpired: pass
 
 
-async def fetch_host(host, public_fingerprint=None, tty=None):
-    import access_identity
-    from access_transport import connection, accepted_public_key
-    result = dict(host_id=host['host_id'], name=host['name'], address=host.get('address', host.get('alias')),
-                  status='connected', reason='', snapshot=None, host_key=None)
+def snapshot_request(host, public_fingerprint=None, *, resources_only=False):
     nonce = uuid.uuid4().hex
     code = Path(__file__).with_name('host_snapshot.py').read_bytes()
     request_data = dict(version=1, request_id=nonce, host_id=host['host_id'], socket=host['socket'])
     if public_fingerprint: request_data['public_fingerprint'] = public_fingerprint
+    if resources_only: request_data['resources_only'] = True
     request = json.dumps(request_data).encode()
     payload = str(len(code)).encode() + b'\n' + code + request
+    return nonce, payload
+
+
+async def fetch_host(host, public_fingerprint=None, tty=None, *, resources_only=False):
+    import access_identity
+    from access_transport import connection, accepted_public_key
+    result = dict(host_id=host['host_id'], name=host['name'], address=host.get('address', host.get('alias')),
+                  status='connected', reason='', snapshot=None, host_key=None)
+    nonce, payload = snapshot_request(host, public_fingerprint, resources_only=resources_only)
     try:
         choice = access_identity.load(host)
         with connection(host, tty=tty if choice else None,
                         key_only=access_identity.identity(choice['key']) if choice else None) as (argv,env,root):
             status, out, err = await exchange(argv, payload, 120 if tty and choice else host['timeout'], env=env)
+            from ssh_route import ssh_failure
+            failure = ssh_failure(root) if status else None
             diagnostics = []
             for index in range(8):
                 path = root / ('hop-' + str(index) + '.log')
@@ -295,7 +308,9 @@ async def fetch_host(host, public_fingerprint=None, tty=None):
             selected_authenticated = not choice or (target_log.exists() and accepted_public_key(root,choice['key']['fingerprint']))
         if status:
             message = failure_details.lower()
-            if b'host key verification failed' in message or b'remote host identification has changed' in message:
+            if failure and failure[1].startswith('Jump '):
+                result.update(status=failure[0], reason=failure[1])
+            elif b'host key verification failed' in message or b'remote host identification has changed' in message:
                 result.update(status='host_key_error', reason='SSH host key verification failed')
             elif b'permission denied' in message:
                 reason = ('Selected key could not authenticate. An encrypted key requires an interactive terminal or an already-unlocked agent identity; PiMux does not add agent keys or fall back to other target identities.'
@@ -389,7 +404,11 @@ def main(argv=None):
     add.add_argument('--port', type=int, default=22)
     add.add_argument('--socket', default='pimux')
     add.add_argument('--timeout', type=float, default=10)
-    sub.add_parser('manage', help='Open the interactive multi-server tmux manager')
+    manager = sub.add_parser('manage', help='Open the interactive multi-server tmux manager')
+    manager.add_argument('--latency', action='store_true', help='Time visible direct TCP endpoints on request. No SSH login.')
+    route = sub.add_parser('route', help='Preview ProxyJump and local Tailscale state without connecting')
+    route.add_argument('host_id')
+    route.add_argument('--json', action='store_true')
     sub.add_parser('list', help='List configured hosts without connecting')
     discovery = sub.add_parser('discover', help='Read VS Code/OpenSSH aliases without executing commands or connecting')
     discovery.add_argument('--settings', type=Path, action='append', help='Explicit VS Code settings/profile path')
@@ -426,9 +445,16 @@ def main(argv=None):
             print('Added ' + host['host_id'] + '; no connection made.')
             return 0
         rows = read_config(args.config)
+        if args.command == 'route':
+            from ssh_discovery import resolve_alias
+            from ssh_route import preview, report
+            host = next((item for item in rows if item['host_id'] == args.host_id), None)
+            info = preview(host or resolve_alias(args.host_id, args.ssh_config))
+            print(json.dumps(info, ensure_ascii=True) if args.json else report(info))
+            return 0
         if args.command == 'manage':
             from workspaces_ui import manage
-            return manage(rows, args.ssh_config)
+            return manage(rows, args.ssh_config, latency=args.latency)
         if args.command == 'list':
             for row in rows: print('[' + row['host_id'] + '] ' + safe_text(row['name']) + ' · ' + safe_text(row.get('address', row.get('alias'))) + ' · not queried')
             return 0

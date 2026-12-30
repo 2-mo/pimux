@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 import macos
+from host_runtime import tailscale_binary, tailscale_env
 
 from rich.console import Group
 from rich.style import Style
@@ -40,9 +41,9 @@ class Route:
     metric: int
 
 
-def read_json(command):
+def read_json(command, *, env=None):
     try:
-        result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=2)
+        result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=2, env=env)
     except FileNotFoundError:
         raise RuntimeError(tr("Network inspection needs ip (iproute2). Run pimux update.",
                               "网络查看需要 ip（iproute2），请运行 pimux update。")) from None
@@ -120,18 +121,25 @@ def read_local():
 
 
 def read_tailscale():
-    binary = shutil.which("tailscale")
+    binary = tailscale_binary()
     if not binary:
         return None
     try:
-        status = read_json([binary, "status", "--json"])
+        status = read_json([binary, "status", "--json"], env=tailscale_env())
     except RuntimeError:
         return None
     if not isinstance(status, dict):
         return None
     device = status.get("Self") or {}
+    if not isinstance(device, dict):
+        return None
+    values = device.get("TailscaleIPs", status.get("TailscaleIPs", [])) or []
+    if not isinstance(values, list):
+        return None
     addresses = []
-    for value in device.get("TailscaleIPs", status.get("TailscaleIPs", [])) or []:
+    for value in values:
+        if not isinstance(value, str):
+            continue
         try:
             addresses.append(ipaddress.ip_address(value))
         except ValueError:

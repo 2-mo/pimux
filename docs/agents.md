@@ -1,10 +1,21 @@
 # Background terminal management
 
-[简体中文](agents.zh-CN.md) · [Quick start](../README.md)
+[简体中文](agents.zh-CN.md) · [Quick start](quickstart.md)
 
 Codex, Claude, DeepSeek or any other agent that can run shell commands can use `pimux tmux COMMAND ...` to manage experiment terminals. The agent chooses sessions, window names, layouts, commands, reuse and cleanup. PiMux runs the native tmux commands on the selected workspace server; the same terminals are visible in the PiMux interface.
 
 No interactive terminal or model-specific setup is required. Arguments, standard input/output/error and the native command's exit status are preserved. The launcher hands control directly to the native tmux client, so cancellation signals reach that client rather than leaving it waiting behind a wrapper. `-F` controls the output format; `pimux tmux list-commands` lists available commands.
+
+## Locate the target first
+
+```sh
+pimux ls --json
+pimux ls --json 'vision python'
+```
+
+The result has `version` (currently 1), `socket`, `server_pid` and `panes`. With no running server, the PID is `null` and the pane list is empty. Each pane includes session, window and pane IDs and labels or indices, plus `program`, `path`, `active`, `exited`, `exit_status`, `activity` and `mouse`. `active` identifies the selected pane within its window. `activity` comes from tmux's window activity time and does not measure training progress.
+
+Space-separated terms must all match the same row, ignoring case. The query never starts a server, reads scrollback or changes focus. Paths and command names can still be sensitive. Refresh IDs after a host, account, socket or server change. On Mac this lists local panes. For a remote summary use `pimux hosts inspect gpu-lab --json`.
 
 ## Find or create a workspace
 

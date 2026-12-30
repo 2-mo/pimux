@@ -1,5 +1,8 @@
 # pimux-managed: English / Simplified Chinese UI and language preference.
 declare -A PIMUX_EN=(
+    ['安装来源']='Installation'
+    ['首页']='Home'
+    ['语言']='Language'
     ['环境']='Env'
     ['代理']='Proxy'
     ['显卡']='GPU'
@@ -75,7 +78,7 @@ declare -A PIMUX_EN=(
     ['会话已关闭或不存在。']='Session is already closed or no longer exists.'
     ['窗口已关闭或不存在。']='Window is already closed or no longer exists.'
     ['分屏已关闭或不存在。']='Pane is already closed or no longer exists.'
-    ['分屏已关闭或移出，请重新选择。']='Pane has closed or moved; select again.'
+    ['目标已改变，请重新选择。']='Target changed. Select it again.'
     ['请先选择一个窗口或分屏。']='Select a window or pane first.'
     [' 关闭分屏 %s 及其中的程序，影响所有连接？[y/N] ']=' Close pane %s and its programs for every connection? [y/N] '
     ['运行配置应为三行：新版程序路径、socket 名称、系统程序路径：%s\n']='Runtime config must have three lines: new binary, socket name, system binary: %s\n'
@@ -133,6 +136,32 @@ declare -A PIMUX_EN=(
     ['已重置当前分屏的鼠标与屏幕模式。']='Mouse and screen modes reset for this pane.'
     ['当前分屏不在 shell 提示符，未重置。']='This pane is not at a shell prompt; nothing was reset.'
 )
+home_mode() {
+    local value=auto file=${PIMUX_HOME_FILE:-$HOME/.config/pimux/home}
+    if [[ -f $file ]]; then IFS= read -r value < "$file" || true; fi
+    case $value in local|servers) printf '%s\n' "$value" ;; *) printf 'auto\n' ;; esac
+}
+
+home_view() {
+    local view=${PIMUX_HOME_VIEW:-}
+    [[ -n $view ]] || view=$(home_mode)
+    case $view in
+        local|servers) printf '%s\n' "$view" ;;
+        *) if [[ $OSTYPE == darwin* ]]; then printf 'servers\n'; else printf 'local\n'; fi ;;
+    esac
+}
+
+save_home() (
+    local value=$1 file=${PIMUX_HOME_FILE:-$HOME/.config/pimux/home} temporary
+    case $value in auto|servers|local) ;; *) printf 'pimux home [auto|servers|local]\n' >&2; return 2 ;; esac
+    mkdir -p -- "$(dirname -- "$file")"
+    exec 9>"${file}.lock"
+    pimux_lock 9
+    temporary=$(mktemp "${file}.new.XXXXXX")
+    printf '%s\n' "$value" > "$temporary"
+    mv -- "$temporary" "$file"
+)
+
 load_language() {
     PIMUX_LANGUAGE=en
     local value=''

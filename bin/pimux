@@ -88,8 +88,10 @@ pimux · Personal terminal
 
   pimux                 Open servers on Mac or local sessions on Linux
   pimux local           Open local sessions
+  pimux home [VIEW]     Choose the start screen (auto, servers, local)
+  pimux language [LANG] Choose English (en) or 简体中文 (zh)
   pimux -n NAME         Create or enter a session, with independent window selection
-  pimux ls [query]      List sessions and windows; filter names or directories
+  pimux ls [query]      List sessions and windows; --json lists individual panes
   pimux tmux COMMAND    Run a native tmux command on this workspace's server; no TTY required
   pimux -h              Print this help
   pimux help            Open the searchable help page
@@ -102,6 +104,8 @@ pimux · Personal terminal
   pimux ip              View local IPs, Tailscale addresses and subnet routes
   pimux hosts manage    Browse servers and operate remote tmux sessions
   pimux hosts           Discover SSH aliases
+  pimux hosts route ID  Preview SSH hops and local Tailscale status
+  pimux doctor --json   Print a local diagnostic summary without paths or hosts
   pimux env             Manage environment defaults and network proxies
   pimux env set K V     Save a literal value; off K disables it, reset K inherits it
   pimux proxy           Open proxy settings (prints status outside a terminal)
@@ -129,8 +133,10 @@ pimux · 个人工作终端
 
   pimux                 Mac 打开远程服务器，Linux 打开本机会话
   pimux local           打开本机会话
+  pimux home [页面]      选择首页（auto、servers、local）
+  pimux language [语言]  切换简体中文（zh）与 English（en）
   pimux -n NAME         创建或进入命名会话，每个终端独立切换窗口
-  pimux ls [关键词]     查看会话和窗口，可按名称或目录筛选
+  pimux ls [关键词]     查看会话和窗口，--json 逐个列出分屏
   pimux tmux 命令       在当前工作空间的服务上执行原生 tmux 命令，无需交互终端
   pimux -h              打印此帮助
   pimux help            打开可搜索的帮助页面
@@ -142,6 +148,8 @@ pimux · 个人工作终端
   pimux disk [目录]     查看各文件系统容量，按需统计目录占用
   pimux hosts manage    管理多个服务器及其远端 tmux 会话
   pimux hosts           查看 SSH 主机别名
+  pimux hosts route ID  查看跳板路径和本机 Tailscale 状态
+  pimux doctor --json   输出不含路径和主机名的本机检查摘要
   pimux ip              查看本机 IP、Tailscale 地址及子网路由
   pimux env             管理默认环境变量和网络代理
   pimux env set K V     按原样保存变量值；off K 停用，reset K 恢复继承
@@ -264,29 +272,22 @@ validate_session_name() {
 
 # Use stable session IDs for links; names remain the user's public interface.
 logical_session() {
-    local target=$1 origin name
+    local target=$1 origin name group root=''
     origin=$(tmux show-options -qv -t "$target" @pimux_origin)
     name=$(tmux show-options -qv -t "$target" @pimux_view)
-    if [[ -n $origin ]] && tmux has-session -t "$origin" 2>/dev/null; then
-        printf '%s\n' "$origin"
-    elif [[ -n $name ]] && tmux has-session -t "=$name" 2>/dev/null; then
-        tmux display-message -p -t "=$name:" '#{session_id}'
-    else
-        printf '%s\n' "$target"
+    if [[ $origin =~ ^\$[0-9]+$ ]]; then
+        root=$origin
+    elif [[ -z $origin && -n $name ]]; then
+        root=$(tmux display-message -p -t "=$name:" '#{session_id}' 2>/dev/null || true)
     fi
-}
-
-session_ids() {
-    tmux list-sessions -F '#{session_id}' 2>/dev/null || true
-}
-
-logical_sessions() {
-    local sid root
-    while read -r sid; do
-        [[ -n $sid ]] || continue
-        root=$(logical_session "$sid")
-        [[ $root != "$sid" ]] || printf '%s\n' "$sid"
-    done < <(session_ids)
+    if [[ -n $root && $root != "$target" ]]; then
+        group=$(tmux display-message -p -t "$target:" '#{session_group}')
+        if [[ -n $group && $(tmux display-message -p -t "$root:" '#{session_group}' 2>/dev/null) == "$group" ]]; then
+            printf '%s\n' "$root"
+            return
+        fi
+    fi
+    printf '%s\n' "$target"
 }
 
 client_session() {
@@ -481,21 +482,6 @@ enter_session() {
     connect_session "$root" '' "$client"
 }
 
-# A manager action closes the logical group, never just a hidden view reference.
-close_session() {
-    local root=$1 sid candidate
-    local -a command=()
-    while read -r sid; do
-        [[ -n $sid && $sid != "$root" ]] || continue
-        candidate=$(logical_session "$sid")
-        if [[ $candidate == "$root" ]]; then
-            command+=(kill-session -t "$sid" ';')
-        fi
-    done < <(session_ids)
-    command+=(kill-session -t "$root")
-    tmux "${command[@]}"
-}
-
 shell_quote() {
     local value=${1//\'/\'\\\'\'}
     printf "'%s'" "$value"
@@ -530,25 +516,50 @@ open_manager() {
     fi
 }
 
-list_sessions() {
-    local query=${1:-} sid windows=''
-    while read -r sid; do
-        [[ -n $sid ]] || continue
-        windows+=$(tmux list-windows -t "$sid" -F '#{session_name}  #{window_index}:#{window_name}  [#{window_panes} panes]  #{pane_current_path}')$'\n'
-    done < <(logical_sessions)
-    if [[ -z $windows ]]; then
-        printf_ui '暂无会话。运行 pimux -n NAME 创建，或在 pimux 管理列表中按 n。\n'
-    elif [[ -n $query ]]; then
-        printf '%s' "$windows" | grep -Fi -- "$query" || printf_ui '没有匹配的窗口。\n'
-    else
-        printf '%s' "$windows"
+installation_info() {
+    local marker value revision
+    PIMUX_CHANNEL=release
+    PIMUX_REVISION=''
+    if [[ -f $PIMUX_ROOT/.pimux-homebrew ]]; then
+        PIMUX_CHANNEL=homebrew
+        if [[ -f $PIMUX_ROOT/source-commit ]] && IFS= read -r revision < "$PIMUX_ROOT/source-commit" &&
+           [[ $revision =~ ^[a-f0-9]{40}$ ]]; then PIMUX_REVISION=${revision:0:12}; fi
+    elif [[ -d $PIMUX_ROOT/lib && $PIMUX_UI_DIR == "$PIMUX_ROOT/lib" ]]; then
+        PIMUX_CHANNEL=checkout
+    elif [[ -f $PIMUX_UI_DIR/install-source ]]; then
+        {
+            IFS= read -r marker || marker=''
+            IFS= read -r value || value=''
+            IFS= read -r revision || revision=''
+        } < "$PIMUX_UI_DIR/install-source"
+        PIMUX_CHANNEL=source
+        if [[ $marker == '# pimux-managed: install source' ]]; then
+            case $value in release|main|source) PIMUX_CHANNEL=$value ;; esac
+            if [[ $revision =~ ^[a-f0-9]{7,40}$ ]]; then PIMUX_REVISION=$revision; fi
+        fi
     fi
+}
+
+doctor_json() {
+    local binary='' supported=false terminfo=false runtime=false
+    installation_info
+    if configure_runtime "$1" >/dev/null 2>&1; then
+        binary=${PIMUX_COMMAND[0]:-}
+        if pimux_tmux_version_supported "$(tmux -V 2>/dev/null)"; then supported=true; fi
+    fi
+    if command -v infocmp >/dev/null && infocmp tmux-256color >/dev/null 2>&1; then terminfo=true; fi
+    if [[ -x $PIMUX_ROOT/.venv/bin/python || -x $HOME/.local/share/pimux/venv/bin/python ]]; then runtime=true; fi
+    pimux_host_python diagnostics "$PIMUX_VERSION" "$PIMUX_CHANNEL" "$PIMUX_REVISION" \
+        "$(home_view)" "$PIMUX_LANGUAGE" "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}" "$binary" "$supported" "$terminfo" "$runtime"
 }
 
 doctor() {
     local clipboard=${1:-} version active
     [[ -z $clipboard || $clipboard == --clipboard ]] || { usage >&2; return 2; }
     printf 'pimux %s\n' "$PIMUX_VERSION"
+    installation_info
+    printf '%s  %s %s\n' "$(tr_ui '安装来源')" "$PIMUX_CHANNEL" "$PIMUX_REVISION"
+    printf '%s  %s  ·  %s  %s\n' "$(tr_ui '首页')" "$(home_view)" "$(tr_ui '语言')" "$PIMUX_LANGUAGE"
     version=$(tmux -V)
     printf_ui 'tmux：%s\n' "$version"
     if [[ -n $PIMUX_TARGET_SOCKET ]]; then
@@ -582,7 +593,7 @@ doctor() {
         if [[ -n ${TMUX:-} ]]; then
             tmux set-buffer -w 'pimux clipboard test'
         else
-            printf '\033]52;c;cGl1eCBjbGlwYm9hcmQgdGVzdA==\a'
+            printf '\033]52;c;cGltdXggY2xpcGJvYXJkIHRlc3Q=\a'
         fi
         printf_ui '已发送测试文字，请在本地编辑器粘贴并检查：pimux clipboard test\n'
     fi
@@ -601,20 +612,31 @@ load_proxy() {
 }
 
 update_pimux() (
-    if [[ -f $PIMUX_ROOT/.pimux-homebrew ]]; then
-        printf 'Homebrew manages this installation. Use brew upgrade pimux-preview after reviewing the target package. No package changes were made.\n' >&2
-        return 2
-    fi
-    if [[ $OSTYPE == darwin* ]]; then
-        printf 'macOS source preview: update by reinstalling a reviewed source checkout with scripts/setup-tmux.sh. No macOS release archive is published.\n' >&2
-        return 2
-    fi
-    local installer
+    installation_info
+    local installer file=install.sh
+    local -a flags=()
+    case $PIMUX_CHANNEL in
+        homebrew)
+            printf 'Homebrew manages this installation. Use brew upgrade pimux-preview after reviewing the target package. No package changes were made.\n' >&2
+            return 2 ;;
+        main)
+            if [[ $OSTYPE == darwin* ]]; then file=install-macos.sh
+            else flags+=(--main); fi ;;
+        checkout|source)
+            if [[ $OSTYPE == darwin* ]]; then printf 'macOS source preview. ' >&2; fi
+            printf 'Update your reviewed checkout, then run bash scripts/setup-tmux.sh. No files were changed.\n' >&2
+            return 2 ;;
+        release)
+            if [[ $OSTYPE == darwin* ]]; then
+                printf 'macOS source preview. Reinstall from the original source.\n' >&2
+                return 2
+            fi ;;
+    esac
     installer=$(mktemp)
     trap 'rm -f -- "$installer"' EXIT
     curl --fail --show-error --silent --location --proto '=https' --tlsv1.2 \
-        https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o "$installer" || return
-    "$PIMUX_BASH" "$installer"
+        "https://raw.githubusercontent.com/2-mo/pimux/main/$file" -o "$installer" || return
+    PIMUX_NO_OPEN=1 "$PIMUX_BASH" "$installer" ${flags[@]+"${flags[@]}"}
 )
 
 main() {
@@ -682,7 +704,11 @@ main() {
     if [[ ${1:-} == __update ]]; then
         [[ $# == 1 ]] || return 2
         printf '\033[1mPiMux · %s\033[0m\n\n' "$(tr_ui '更新 PiMux')"
-        update_pimux || printf '\n%s\n' "$(tr_ui 'PiMux 更新失败。')" >&2
+        local update_status=0
+        update_pimux || update_status=$?
+        if (( update_status != 0 && update_status != 2 )); then
+            printf '\n%s\n' "$(tr_ui 'PiMux 更新失败。')" >&2
+        fi
         printf '\n\033[1m%s\033[0m' "$(tr_ui 'Enter / q / Esc 返回。')"
         while read_ui_key; do
             case $PIMUX_KEY in ''|q|$'\e') break ;; esac
@@ -837,6 +863,18 @@ main() {
                 load_gpu; python_view proxy_ui "$@"
             fi
             load_proxy; pimux_proxy_command "$@"; return ;;
+        home)
+            [[ $# -le 2 ]] || { usage >&2; return 2; }
+            if [[ $# == 2 ]]; then save_home "$2"; fi
+            home_mode; return ;;
+        language)
+            [[ $# -le 2 ]] || { usage >&2; return 2; }
+            if [[ $# == 2 ]]; then
+                case $2 in en|zh) ;; *) printf 'pimux language [en|zh]\n' >&2; return 2 ;; esac
+                configure_runtime "$system"
+                save_language "$2"; load_language
+            fi
+            printf '%s\n' "$PIMUX_LANGUAGE"; return ;;
         theme) shift; load_gpu; python_view theme "$@"; return ;;
         ports) shift; load_gpu; python_view ports "$@"; return ;;
         disk) shift; load_gpu; python_view disk "$@"; return ;;
@@ -871,7 +909,8 @@ main() {
         ''|local|ls|tmux|doctor|reload|gpu|help|-n) ;;
         *) printf_ui '未知命令：%s；会话请用 pimux -n NAME，帮助请用 pimux -h。\n' "$1" >&2; return 2 ;;
     esac
-    if [[ $# == 0 && $OSTYPE == darwin* && $system == false && -z ${TMUX:-} && ${PIMUX_HOME_VIEW:-servers} == servers && -t 0 && -t 1 ]]; then
+    if [[ $# == 2 && ${1:-} == doctor && ${2:-} == --json ]]; then doctor_json "$system"; return; fi
+    if [[ $# == 0 && $system == false && -z ${TMUX:-} && -t 0 && -t 1 && $(home_view) == servers ]]; then
         load_gpu; python_view hosts manage; return
     fi
     configure_runtime "$system"
@@ -885,9 +924,16 @@ main() {
         fi
     fi
     case ${1:-} in
-        ''|local) load_manager; open_manager ;;
+        ''|local) [[ $# -le 1 ]] || { usage >&2; return 2; }; load_manager; open_manager ;;
         -n) [[ $# == 2 ]] || { usage >&2; return 2; }; enter_session "$2" ;;
-        ls) [[ $# -le 2 ]] || { usage >&2; return 2; }; list_sessions "${2:-}" ;;
+        ls)
+            shift
+            if [[ ${1:-} == --json ]]; then
+                [[ $# -le 2 ]] || { usage >&2; return 2; }
+                load_gpu; python_view session_index "${PIMUX_COMMAND[0]}" "$PIMUX_TARGET_SOCKET" "${2:-}"
+            fi
+            [[ $# -le 1 ]] || { usage >&2; return 2; }
+            load_gpu; python_view session_index "${PIMUX_COMMAND[0]}" "$PIMUX_TARGET_SOCKET" "${1:-}" windows ;;
         tmux)
             shift
             [[ $# -gt 0 ]] || { usage >&2; return 2; }

@@ -1,7 +1,7 @@
 class PimuxPreview < Formula
   include Language::Python::Virtualenv
 
-  desc "Native terminal and explicit multi-server CLI source preview"
+  desc "Terminal workspace and remote server manager"
   homepage "https://github.com/2-mo/pimux"
   url @@SOURCE_URL@@
   version "1.0.0-beta.2"
@@ -61,9 +61,9 @@ class PimuxPreview < Formula
 
   def caveats
     <<~EOS
-      This is the PiMux 1.0.0-beta.2 Mac foundation prerelease.
-      Local terminal and multi-server CLI snapshots are available; remote session
-      attachment/actions and a unified multi-server TUI are not implemented.
+      Run pimux to pick an SSH server or pimux local to browse this Mac.
+      Use pimux language zh for Chinese and pimux home local for a local start.
+      Press : to find an action, i for SSH routes, or G to compare connected hosts.
       No shell startup files or existing PiMux installation were changed.
       Use brew upgrade/uninstall pimux-preview to manage this package.
       Uninstall retains user settings, running sessions and remote key grants.
@@ -84,9 +84,12 @@ class PimuxPreview < Formula
     system libexec/".venv/bin/python", "-I", "-c", "import blessed, rich; print('runtime ready')"
     assert_match '"candidates": []', shell_output("#{bin}/pimux hosts discover --json")
     system bin/"pimux", "doctor"
+    assert_match '"channel": "homebrew"', shell_output("#{bin}/pimux doctor --json")
+    assert_equal "auto", shell_output("#{bin}/pimux home").strip
     system bin/"pimux", "tmux", "new-session", "-d", "-s", "brew"
     system bin/"pimux", "tmux", "split-window", "-d", "-h", "-t", "brew"
     assert_equal "2", shell_output("#{bin}/pimux tmux list-panes -t brew -F '\#{pane_id}'").lines.count.to_s
+    assert_match '"session": "brew"', shell_output("#{bin}/pimux ls --json")
     ready = ""
     50.times do
       ready = shell_output("#{bin}/pimux tmux show-options -pqv -t brew: @pimux_environment_ready").strip

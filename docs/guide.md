@@ -1,27 +1,17 @@
-# PiMux guide
+# Local workspace and tools
 
-[简体中文](guide.zh-CN.md) · [Quick start](../README.md) · [Background management for agents](agents.md)
+[简体中文](guide.zh-CN.md) · [Install and update](install.md) · [Remote servers](hosts.md)
 
-![PiMux workspace illustration](preview.svg)
-
-## Installation details
-
-The installer verifies the release checksum and checks the tmux binary selected by your runtime configuration before changing system packages. On Debian/Ubuntu it can install missing dependencies or upgrade an older, verified, unmodified apt-owned tmux after showing the exact command and receiving `y` from your terminal. Any use of sudo is shown before confirmation. Without a controlling terminal it exits with instructions; piped installation can still confirm through `/dev/tty`. Unknown or custom tmux installations, missing or mismatched installed-package digests, diversions and unavailable or insufficient package candidates require manual attention. The installer never adds repositories or upgrades your custom binary.
-
-It installs or reuses [Starship](https://starship.rs/) and sets up the complete workspace in your home directory. NVIDIA drivers are optional and are never installed by PiMux. The installer uses [uv](https://docs.astral.sh/uv/) to prepare a private Python environment for the bundled GPU dashboard, installing uv and a compatible Python when needed. It does not install packages into your research environment. Run PiMux installation as your normal user; do not run the whole installer with sudo.
-
-The install command enables `pimux` in this terminal immediately. The installer also configures the command path for future Bash terminals and Zsh when present, preserving your existing settings and backing up changed startup files.
-
-Alternatively, download and extract `pimux-linux.tar.gz` from [Releases](https://github.com/2-mo/pimux/releases/latest), then run `bash pimux/scripts/setup-tmux.sh` and open a new terminal. The same installer updates an existing installation and backs up changed managed files.
+Run `pimux local` to open the local manager. This is the default on Linux. On Mac, press `Tab` in the server picker to get here. The tools below inspect the machine running PiMux. Linux-specific readings depend on local tools, drivers and permissions.
 
 ## Your workspace
 
-- **Ready-made styling.** The tmux theme and Starship prompt are enabled together. The prompt shows the current directory, Git branch, Python environment, time and slow command duration.
+- **Ready-made styling.** Linux enables the tmux theme and Starship prompt together. Mac uses Starship when available. The prompt shows the current directory, Git branch, Python environment, time and slow command duration.
 - **Independent window selection.** Two terminals can view different windows in the same session while sharing the running programs.
-- **Search, then jump.** Window entries show the active pane’s foreground program. Open the manager, press `/`, and type a session name, window name, program or directory. Matches update as you type. Arrows select, Enter opens, Backspace edits, and Esc clears the search. Search is literal and case-insensitive.
+- **Search, then jump.** Window entries show the active pane’s foreground program. Open the manager, press `/`, and type a session name, window name, program or directory. Matches update as you type. Arrows select, Enter opens, Backspace edits, and Esc clears the search. Search ignores case. Separate literal terms with spaces. Press `Ctrl-D` to preview a match before opening it.
 - **Pinned sessions.** Press `p` on a manager entry, or pin the current session from `Ctrl-a h`. Pinned sessions stay at the top with a `*`; the same action unpins them. Preferences survive reconnects and recreating a session with the same name.
 - **Mouse support.** Click manager entries to open them, click the left arrow to expand or collapse, and use the wheel to scroll the manager or GPU details. Mouse support is enabled automatically.
-- **GPU activity at a glance.** Bold circles show approximate utilization, with four GPUs per group. Press `Ctrl-a g` for the bundled pi gpu-style dashboard: compact cards, utilization trends, memory bars and optional process details.
+- **GPU activity at a glance.** Bold circles show approximate utilization, with four GPUs per group. Press `Ctrl-a g` for the built-in GPU dashboard: compact cards, utilization trends, memory bars and optional process details.
 - **English and Chinese.** Open `Ctrl-a h`, choose `Language / 语言`, then select a language. The preference is saved automatically.
 - **An isolated tmux server.** Fresh installations use their own `pimux` socket. Your normal tmux configuration is preserved. Shell startup files receive only a command-path entry. Styled shells load your existing Bash setup, then apply PiMux's prompt inside the workspace.
 
@@ -29,12 +19,12 @@ PiMux is a workspace inside your existing terminal or SSH connection; it is not 
 
 ## Everyday commands
 
-Start with `pimux`. The main interface and `Ctrl-a h` share a tree grouped into **Workspace, Resources, Network and Settings**, with small built-in symbols. In wide terminals, the home screen shows the menu beside the session list; narrow terminals show one area at a time. `Tab` switches areas, arrows select or expand, and Enter opens an item. Clicking also works. The existing e / o / g / f / t / i / ? home shortcuts still open tools directly, and `q` returns to the same session selection and search. The commands below are optional shortcuts.
+Use `:` or `Ctrl-P` to search available actions by name. The main interface and `Ctrl-a h` share a tree grouped into **Workspace, Resources, Network and Settings**, with small built-in symbols. In wide terminals, the home screen shows the menu beside the session list; narrow terminals show one area at a time. `Tab` switches areas, arrows select or expand, and Enter opens an item. Clicking also works. The existing e / o / g / f / t / i / ? home shortcuts still open tools directly, and `q` returns to the same session selection and search. The commands below are optional shortcuts.
 
 ```bash
-pimux                 # Session manager; never creates a session implicitly
+pimux local           # Session manager; never creates a session implicitly
 pimux -n work         # Create or enter a named session
-pimux hosts manage    # Source checkout: interactive remote server manager
+pimux hosts manage    # Open the interactive remote server manager
 pimux ls              # List sessions, windows and directories
 pimux ls project      # Filter the listing
 pimux gpu             # Live GPU details
@@ -45,7 +35,7 @@ pimux proxy           # Open proxy settings directly
 pimux help            # Searchable help
 pimux doctor          # Version, tmux, color and clipboard diagnostics
 pimux reload          # Reload without restarting tasks
-pimux update          # Linux release update; Mac preview: reinstall source
+pimux update          # Follow the current installation channel
 pimux --version
 ```
 
@@ -152,7 +142,7 @@ pimux proxy on                         # Re-enable the saved address
 pimux proxy reset                      # Restore the shell's startup environment
 ```
 
-In an integrated PiMux Bash shell, these commands apply to subsequent commands immediately. Changes made from the menu or another terminal apply at the next prompt; press Enter if the shell is already waiting at a prompt. New PiMux windows apply the preference automatically. **For windows opened before upgrading to 0.3.0, open a new window with `Ctrl-a c` to get this integration.** Running programs keep their existing environment.
+In an integrated PiMux Bash shell, these commands apply to subsequent commands immediately. Changes made from the menu or another terminal apply at the next prompt; press Enter if the shell is already waiting at a prompt. New PiMux windows apply the preference automatically. Running programs keep their existing environment.
 
 Preferences affect the standard HTTP/HTTPS/ALL proxy environment variables in PiMux Bash shells. Enabling a proxy appends `localhost,127.0.0.1,::1` to the current `no_proxy` / `NO_PROXY` entries so local services bypass it; bypass rules are otherwise left unchanged. System proxy settings and external terminals are not rewritten. HTTP, HTTPS and SOCKS URLs are accepted; support depends on the command using the proxy. Status output masks authentication information, and the preference file is readable/writable only by its owner.
 
@@ -170,7 +160,7 @@ The status bar refreshes on a five-second timer; window changes and other redraw
 
 ## Compatibility and existing tmux sessions
 
-The download installer targets Linux. The launcher guard requires Bash 4.2+, but full interaction is verified on Ubuntu 24.04 with Bash 5.2 and tmux 3.4; Bash 4.2 is not certified for the complete interface. Other prerequisites include tmux 3.2+, Python 3.10+, coreutils, grep, sed, util-linux, iproute2, OpenSSH client, curl and `tmux-256color` terminfo. Debian/Ubuntu installation handles terminal dependencies. macOS has a separate [source preview](macos.md), including [multi-server CLI inspection](hosts.md), with its own runtime requirements and limits. Native Windows is unimplemented; a Linux environment via WSL or SSH is separate from native support.
+See [installation requirements](install.md) and [the macOS guide](macos.md). On Windows, use a terminal connected to Linux over SSH. Native Windows is unsupported.
 
 The tmux 3.2 minimum comes from popups, status formats and client-targeted clipboard support. Prefer your distribution's matching tmux/ncurses packages: Ubuntu 22.04's tmux 3.2a with ncurses 6.3 passed the focused terminal checks. Old tmux source builds linked to newer ncurses can crash during clipboard copying; this [upstream issue](https://github.com/tmux/tmux/issues/3699) was addressed in tmux 3.4. A version check cannot certify a custom build's library combination. Use a distribution fix or rebuild with the upstream compatibility fix; PiMux does not redirect clipboard output to another client as a workaround.
 
@@ -179,30 +169,3 @@ For an existing system tmux session, `pimux --system ls` lists it and `pimux --s
 An optional `~/.config/pimux/runtime.conf` can select an already-installed tmux binary and a different socket. Its three lines are the primary binary's absolute path, the primary socket name, and the system binary's absolute path. This is only needed for an existing parallel tmux installation; fresh installs need no runtime file.
 
 Choose **Copy current directory path** in `Ctrl-a h`, or press `Ctrl-a y`. The path goes into the tmux buffer and is sent only to the requesting terminal's clipboard. Clipboard transfer uses OSC 52 and depends on the outer terminal; `Ctrl-a ]` can always paste the tmux buffer. Use `pimux doctor --clipboard`, then paste into a local editor to verify. In VS Code, the terminal's normal right-click menu remains available; PiMux's menu is on `Ctrl-a h`.
-
-## Update and uninstall
-
-For a Homebrew installation, use `brew upgrade pimux-preview`. Reinstall source previews from the chosen checkout. On Linux, run `pimux update`, or open `Ctrl-a h` and choose **Update PiMux**. The updater downloads the latest release, verifies its checksum, preserves language/runtime preferences and backs up managed files you edited since the last installation. The installer's own previous copies are replaced without a backup; their checksums are kept in `~/.config/pimux/installed.cksum`. It reports the installed binary and running server versions separately. Automatic reload only targets the configured server whose supported version matches the binary, and only when this installation did not replace tmux. It does not follow an inherited `TMUX` environment or reload a secondary system server. An older, unqueryable or just-upgraded server is left unchanged: replacing the binary does not upgrade a running process. Keep its sessions until your work finishes naturally; the installer does not kill or restart them. The install command also works for updating older versions that do not have the update command. `pimux reload` and `Ctrl-a r` remain explicit reload commands, including local status overrides in connected PiMux views.
-
-```bash
-pimux uninstall
-```
-
-Uninstall removes only the managed launcher. Your configuration, backups, shared Starship installation and running tasks remain. Management shortcuts need the launcher, so keep it installed while you still need those shortcuts. The standard `~/.local/bin` command-path entry stays available for your other user-installed tools.
-
-## Development
-
-Runtime and development dependencies use [uv](https://docs.astral.sh/uv/). The launcher is Bash; interactive views use Python 3.10+, Rich and Blessed. The installed Python environment is at `~/.local/share/pimux/venv`.
-
-Source layout: `lib/` holds runtime modules, `config/` holds themes, `scripts/` holds packaging and removal tools, and `docs/screenshots/` holds README captures. `bin/pimux` is the source launcher; `scripts/setup-tmux.sh` installs a local checkout. The root `install.sh` is the stable public download entry. The translated quick start and changelog live in `docs/`.
-
-```bash
-uv sync
-bash scripts/package.sh
-```
-
-Run the test file relevant to a behavior change; documentation-only edits need no tests. Tests use isolated tmux sockets. CI runs on main and pull requests, skips documentation-only changes and tags, and cancels superseded runs.
-
-Release archives contain runtime modules, configuration and user documentation. PiMux has no dependency on a parent project.
-
-Licensed under [Apache-2.0](../LICENSE). tmux and Starship are installed separately and retain their own licenses.

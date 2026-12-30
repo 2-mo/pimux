@@ -74,6 +74,34 @@ def install(home, function="install_files"):
     )
 
 
+def test_installer_reports_a_shadowing_entry_without_touching_it(tmp_path):
+    personal = tmp_path / ".local/bin"
+    earlier = tmp_path / "other"
+    alias = tmp_path / "link"
+    for directory in (personal, earlier, alias):
+        directory.mkdir(parents=True)
+    for directory in (personal, earlier):
+        launcher = directory / "pimux"
+        launcher.write_text('#!/bin/sh\necho executed > "$HOME/marker"\n')
+        launcher.chmod(0o755)
+    (alias / "pimux").symlink_to(personal / "pimux")
+
+    def hint(*directories):
+        return subprocess.run(
+            ["bash", "-c", 'source "$1"; installer_command_hint "$PIMUX_INSTALL_PATH"',
+             "test", str(SOURCE / "scripts/setup-tmux.sh")],
+            env=dict(os.environ, HOME=str(tmp_path), PIMUX_INSTALL_PATH=os.pathsep.join(map(str, directories))),
+            text=True, capture_output=True, check=True,
+        ).stdout
+
+    warning = hint(earlier, personal)
+    assert str(earlier / "pimux") in warning and "type -a pimux" in warning
+    assert 'export PATH="$HOME/.local/bin:$PATH"' in warning
+    assert hint(personal, earlier) == hint(alias) == ""
+    assert "export PATH=" in hint(tmp_path)
+    assert not (tmp_path / "marker").exists()
+
+
 @pytest.mark.parametrize("tmux_present", [False, True])
 def test_installer_checks_external_tmux_before_installing_dependencies(tmp_path, tmux_present):
     tools = tmp_path / "bin"
@@ -143,7 +171,8 @@ def test_install_exposes_short_command_and_preserves_user_settings(tmp_path):
     assert os.access(home / '.local/bin/pimux', os.X_OK)
     config = home / '.config/pimux'
     assert (config / 'macos.py').read_bytes() == (SOURCE / 'lib/macos.py').read_bytes()
-    for module in ('theme.py', 'hosts.py', 'host_snapshot.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py', 'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
+    for module in ('theme.py', 'hosts.py', 'host_snapshot.py', 'session_index.py', 'ssh_route.py',
+                   'server_list.py', 'workspace_view.py', 'host_latency.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py', 'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
         assert (config / module).read_bytes() == (SOURCE / 'lib' / module).read_bytes()
     theme = config / 'tmux.conf'
     theme.write_text('# pimux-managed: previous theme\n')
@@ -248,10 +277,25 @@ esac
     assert result.returncode == 0, result.stderr
 
 
-def test_shell_initializes_starship_when_only_environment_was_inherited(tmp_path):
+@pytest.mark.parametrize('layout', ['checkout', 'installed'])
+def test_shell_initializes_starship_when_only_environment_was_inherited(tmp_path, layout):
+    env = dict(os.environ, HOME=str(tmp_path), STARSHIP_SHELL='bash')
     if not shutil.which('starship'):
-        pytest.skip('requires starship')
-    env = dict(os.environ, STARSHIP_SHELL='bash')
+        # Exercise the prompt hook on minimal CI images as well.
+        stub = tmp_path / '.local/bin/starship'
+        stub.parent.mkdir(parents=True)
+        stub.write_text("""#!/bin/sh
+test "$*" = "init bash" || exit 1
+echo 'starship_precmd() { :; }'
+echo 'PROMPT_COMMAND+=(starship_precmd)'
+""")
+        stub.chmod(0o755)
+    rc, config = SOURCE / 'lib/bashrc', SOURCE / 'config/starship.toml'
+    if layout == 'installed':
+        dest = tmp_path / '.config/pimux'
+        shutil.copytree(SOURCE / 'lib', dest, ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copyfile(config, dest / config.name)
+        rc, config = dest / 'bashrc', dest / config.name
     env.pop('TMUX', None)
     env.pop('TMUX_PANE', None)
     env['PIMUX_PROXY_FILE'] = str(tmp_path / 'proxy')
@@ -259,13 +303,13 @@ def test_shell_initializes_starship_when_only_environment_was_inherited(tmp_path
     script = '''set -e
 source "$1"
 declare -F starship_precmd >/dev/null
-before=$PROMPT_COMMAND
+before=$(declare -p PROMPT_COMMAND)
 source "$1"
-[[ $PROMPT_COMMAND == "$before" ]]
-[[ $STARSHIP_CONFIG == "$HOME/.config/pimux/starship.toml" ]]
+[[ $(declare -p PROMPT_COMMAND) == "$before" ]]
+[[ $STARSHIP_CONFIG -ef $2 ]]
 '''
     result = subprocess.run(['bash', '--noprofile', '--norc', '-ic', script,
-                             'test', str(SOURCE / 'lib/bashrc')], env=env,
+                             'test', str(rc), str(config)], env=env,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
@@ -1450,7 +1494,13 @@ exit "$UPDATE_DOWNLOAD_STATUS"
     log = tmp_path / 'download-path'
     env = dict(os.environ, PATH=f'{tmp_path}:{os.environ["PATH"]}',
                UPDATE_DOWNLOAD_LOG=str(log), UPDATE_DOWNLOAD_STATUS=str(download_status))
-    result = subprocess.run([str(SOURCE / 'bin/pimux'), 'update'], env=env,
+    # Only release installations should run the Linux release updater.
+    home = tmp_path / 'release-home'
+    home.mkdir()
+    assert install(home).returncode == 0
+    env['HOME'] = str(home)
+    (home / '.config/pimux/install-source').write_text('# pimux-managed: install source\nrelease\n\n')
+    result = subprocess.run([str(home / '.local/bin/pimux'), 'update'], env=env,
                             capture_output=True, text=True)
     if sys.platform == 'darwin':
         assert result.returncode == 2
@@ -2011,6 +2061,48 @@ def test_reset_terminal_restores_only_a_shell_prompt(tmp_path, server):
         os.close(slave)
 
 
+def test_release_remote_view_checks_owner_and_keeps_last_surviving_windows(server, tmp_path, monkeypatch):
+    from remote_workspace import release_view
+    env, tmux = server
+    monkeypatch.setenv('TMUX_TMPDIR', env['TMUX_TMPDIR'])
+    # Verify the process boundary before forwarding to the actual tmux server.
+    # A second hangup from sshd must not kill a cleanup already in progress.
+    shim = tmp_path / 'tmux'
+    shim.write_text(f"""#!/usr/bin/env python3
+import os, signal, sys
+assert os.getsid(0) == os.getpid()
+assert os.path.samestat(os.fstat(0), os.stat(os.devnull))
+assert signal.SIGHUP in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+os.execv({shutil.which('tmux')!r}, sys.argv)
+""")
+    shim.chmod(0o755)
+    monkeypatch.setenv('PATH', str(tmp_path) + os.pathsep + env['PATH'])
+    root, pid, process = tmux('display-message', '-p', '-t', '=seed:',
+                              '#{session_id} #{pid} #{pane_pid}').split()
+    tag = 'pimux-ssh-1234567890abcdef'
+
+    def create():
+        tmux('new-session', '-d', '-t', root, '-s', tag)
+        tmux('set-option', '-t', tag, '@pimux_view', tag)
+        tmux('set-option', '-t', tag, '@pimux_origin', root)
+
+    create()
+    release_view('default', int(pid) + 1, root, tag)
+    release_view('default', int(pid), '$99', tag)
+    assert tmux('display-message', '-p', '-t', tag + ':', '#{pane_pid}') == process
+    tmux('set-option', '-t', tag, '@pimux_view', 'someone-else')
+    release_view('default', int(pid), root, tag)
+    assert tmux('display-message', '-p', '-t', tag + ':', '#{pane_pid}') == process
+    tmux('set-option', '-t', tag, '@pimux_view', tag)
+    release_view('default', int(pid), root, tag)
+    assert tmux('list-sessions', '-F', '#{session_name}') == 'seed'
+    create()
+    tmux('kill-session', '-t', root)
+    release_view('default', int(pid), root, tag)
+    assert tmux('list-sessions', '-F', '#{session_name}') == tag
+    assert tmux('display-message', '-p', '-t', tag + ':', '#{pane_pid}') == process
+
+
 def test_orphan_views_are_closed_without_touching_fresh_views_or_sessions(server):
     env, tmux = server
     root = tmux('display-message', '-p', '-t', '=seed:', '#{session_id}')
@@ -2461,7 +2553,7 @@ manager
         os.write(master, b'/unique-tail')
 
         def query_is_rendered():
-            lines = bytes(output).rsplit(b'\x1b[H\x1b[2J', 1)[-1].splitlines()
+            lines = bytes(output).rsplit(b'\x1b[H', 1)[-1].splitlines()
             return len(lines) > 1 and '会话管理'.encode() in lines[0] and b'unique-tail' in lines[1]
 
         wait_for(query_is_rendered)
@@ -2685,3 +2777,238 @@ def test_remote_servers_popup_returns_to_the_same_local_pane(server, preview_ter
     assert tmux('list-clients', '-F', '#{pane_id} #{pane_pid}') == selected
     os.write(master, b'\x01d')
     assert wait_terminal(process, master) == 0
+
+
+def test_pane_inventory_is_read_only_filterable_and_hides_only_live_views(server, tmp_path):
+    env, tmux = server
+
+    def inventory(*options):
+        raw = subprocess.check_output([str(SOURCE / "bin/pimux"), "ls", "--json", *options], env=env)
+        assert b"private scrollback" not in raw
+        return json.loads(raw)
+
+    source = tmux("display-message", "-p", "-t", "=seed:", "#{session_id}")
+    path = tmp_path / "space\n训练-data  "
+    path.mkdir()
+    window, pane = tmux("new-window", "-d", "-t", source, "-n", "baseline", "-c", str(path),
+                        "-P", "-F", "#{window_id} #{pane_id}", "printf 'private scrollback'; sleep 120").split()
+    other = tmux("split-window", "-d", "-t", pane, "-P", "-F", "#{pane_id}", "sleep 120")
+    view = tmux("new-session", "-d", "-s", "view", "-t", source, "-P", "-F", "#{session_id}")
+    tmux("set-option", "-t", view, "@pimux_origin", source)
+    tmux("set-option", "-t", view, "@pimux_view", "seed")
+    fields = "#{session_id} #{window_id} #{pane_id} #{pane_pid} #{window_active} #{pane_active}"
+    before = tmux("list-panes", "-a", "-F", fields)
+    result = inventory()
+    assert result["version"] == 1 and result["server_pid"] == int(tmux("display-message", "-p", "#{pid}"))
+    assert result["socket"] == str(Path(tmux("display-message", "-p", "#{socket_path}")).resolve())
+    assert len(result["panes"]) == 3
+    assert {item["session_id"] for item in result["panes"]} == {source}
+    item, = inventory("训练-data BaSeLiNe")["panes"]
+    assert (item["window_id"], item["pane_id"], item["active"]) == (window, pane, True)
+    assert item["path"].endswith("space 训练-data  ")
+    location = f"{item['window_index']}.{item['pane_index']}"
+    assert inventory("baseline " + location)["panes"] == [item]
+    listing = subprocess.check_output([str(SOURCE / "bin/pimux"), "ls", "BaSeLiNe"], env=env, text=True)
+    assert "2 panes" in listing and "训练-data" in listing and len(listing.splitlines()) == 1
+    assert inventory(other)["panes"][0]["active"] is False
+    assert inventory("does-not-match")["panes"] == []
+    assert tmux("list-panes", "-a", "-F", fields) == before
+    tmux("kill-session", "-t", source)
+    assert {item["session_id"] for item in inventory()["panes"]} == {view}
+    replacement = tmux("new-session", "-d", "-s", "seed", "-P", "-F", "#{session_id}")
+    assert {row["session_id"] for row in inventory()["panes"]} == {view, replacement}
+    assert len(subprocess.check_output([str(SOURCE / "bin/pimux"), "ls"], env=env).splitlines()) == 3
+    pid = tmux("display-message", "-p", "#{pid}")
+    script = 'source "$1"; configure_runtime; load_manager; manager_close "$2" "$3" "" ""'
+    subprocess.run(["bash", "-c", script, "test", str(SOURCE / "bin/pimux"), pid, replacement],
+                   env=env, capture_output=True, check=True)
+    assert tmux("list-sessions", "-F", "#{session_id}") == view
+    tmux("kill-server")
+    empty = inventory()
+    assert empty["server_pid"] is None and empty["panes"] == []
+    assert subprocess.run(["tmux", "list-sessions"], env=env, capture_output=True).returncode != 0
+
+
+def test_manager_rechecks_target_after_confirmation(server, preview_terminals):
+    env, tmux = server
+    start, wait_for = preview_terminals
+    pane = tmux("new-window", "-d", "-t", "seed", "-n", "move-me", "-P", "-F", "#{pane_id}", "sleep 120")
+    destination = tmux("display-message", "-p", "-t", "seed:", "#{pane_id}")
+    process, master, _, output = start([str(SOURCE / "bin/pimux"), "local"], env)
+    wait_for(lambda: "会话管理".encode() in output)
+    os.write(master, b"/move-me\t\tx")
+    wait_for(lambda: "关闭分屏".encode() in output)
+    tmux("join-pane", "-d", "-s", pane, "-t", destination)
+    before = tmux("list-panes", "-a", "-F", "#{window_id}:#{pane_id}:#{pane_pid}")
+    os.write(master, b"y")
+    wait_for(lambda: "目标已改变".encode() in output)
+    assert tmux("list-panes", "-a", "-F", "#{window_id}:#{pane_id}:#{pane_pid}") == before
+    os.write(master, b"q")
+    assert wait_terminal(process, master) == 0
+
+
+def test_manager_cannot_close_reused_ids_on_restarted_server(server):
+    env, tmux = server
+    old = tmux("display-message", "-p", "#{pid}")
+    sid = tmux("display-message", "-p", "#{session_id}")
+    tmux("kill-server")
+    tmux("-f", "/dev/null", "new-session", "-d", "-s", "replacement")
+    assert tmux("display-message", "-p", "#{session_id}") == sid
+    script = 'source "$1"; configure_runtime; load_manager; manager_close "$2" "$3" "" ""'
+    rejected = subprocess.run(["bash", "-c", script, "test", str(SOURCE / "bin/pimux"), old, sid],
+                              env=env, capture_output=True)
+    assert rejected.returncode != 0
+    assert tmux("list-sessions", "-F", "#{session_name}") == "replacement"
+
+
+def test_quick_actions_use_keyboard_without_waiting_for_terminal_probes(server, preview_terminals):
+    env, tmux = server
+    env.pop("TERM_PROGRAM", None)
+    env.pop("TERM_PROGRAM_VERSION", None)
+    env["NO_COLOR"] = "1"
+    start, wait_for = preview_terminals
+    before = tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}")
+    process, master, _, output = start([str(SOURCE / "bin/pimux"), "local"], env)
+    wait_for(lambda: "会话管理".encode() in output)
+    os.write(master, b":")
+    wait_for(lambda: "查找操作".encode() in output)
+    os.write(master, "网络 远程\r".encode())
+    wait_for(lambda: "远程服务器".encode() in output.rsplit(b"\x1b[?1049h", 1)[-1]
+             and "暂无服务器".encode() in output)
+    # This PTY deliberately never responds to discovery. Waiting on it would
+    # delay first paint or swallow keys sent while opening a tool.
+    assert not any(seq in output for seq in (b"\x1bP+q", b"\x1b[>q", b"\x1b[6n", b"\x1b[?1006$p"))
+    output.clear()
+    os.write(master, b"q")
+    wait_for(lambda: "会话管理".encode() in output)
+    os.write(master, b"q")
+    assert wait_terminal(process, master) == 0
+    assert tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}") == before
+
+
+def test_home_preference_language_and_local_return_without_nested_managers(server, preview_terminals):
+    env, tmux = server
+    env.pop("PIMUX_HOME_VIEW")
+    start, wait_for = preview_terminals
+    launcher = str(SOURCE / 'bin/pimux')
+
+    def run(*args, status=0):
+        result = subprocess.run([launcher, *args], env=env, text=True, capture_output=True, timeout=5)
+        assert result.returncode == status, result.stderr
+        return result.stdout.strip()
+
+    before = tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}")
+    assert run('home') == 'auto'
+    assert run('home', 'servers') == 'servers'
+    run('home', 'unexpected', status=2)
+    assert run('home') == 'servers'
+    assert run('language', 'en') == 'en'
+    run('language', 'wrong', status=2)
+    assert run('language') == 'en'
+    process, master, _, output = start([launcher], env)
+    wait_for(lambda: b'Remote servers' in output and b'No hosts.' in output)
+    output.clear()
+    os.write(master, b'\x10')
+    wait_for(lambda: b'Find an action' in output)
+    output.clear()
+    os.write(master, '快捷键\r'.encode())
+    wait_for(lambda: b'Keyboard shortcuts' in output)
+    output.clear()
+    os.write(master, b'q')
+    wait_for(lambda: b'Remote servers' in output and b'No hosts.' in output)
+    output.clear()
+    os.write(master, b'L')
+    wait_for(lambda: '远程服务器'.encode() in output and '暂无服务器'.encode() in output)
+    assert run('language') == 'zh'
+    output.clear()
+    os.write(master, b'\t')
+    wait_for(lambda: '会话管理'.encode() in output)
+    for _ in range(2):
+        output.clear()
+        os.write(master, b'b')
+        wait_for(lambda: '远程服务器'.encode() in output and '暂无服务器'.encode() in output)
+        output.clear()
+        os.write(master, b'\t')
+        wait_for(lambda: '会话管理'.encode() in output)
+    os.write(master, b'q')
+    assert wait_terminal(process, master) == 0
+    assert tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}") == before
+    assert run('home', 'local') == 'local'
+    assert run('home', 'auto') == 'auto'
+    diagnostic = json.loads(run('doctor', '--json'))
+    assert diagnostic['ready'] and diagnostic['language'] == 'zh'
+    assert diagnostic['channel'] == 'checkout'
+    assert diagnostic['home'] == ('servers' if sys.platform == 'darwin' else 'local')
+    assert not any(s in str(diagnostic) for s in (env['HOME'], env['TMUX_TMPDIR'], 'seed'))
+
+
+def test_source_upgrades_do_not_silently_install_a_release_and_respect_path_opt_out(tmp_path, monkeypatch):
+    home = tmp_path / 'source'
+    home.mkdir()
+    monkeypatch.setenv('PIMUX_SKIP_PATH', '1')
+    assert install(home).returncode == 0
+    assert not (home / '.bashrc').exists() and not (home / '.zprofile').exists()
+    launcher = home / '.local/bin/pimux'
+    before = launcher.read_bytes()
+    curl = tmp_path / 'curl'
+    curl.write_text('#!/bin/sh\nexit 78\n')
+    curl.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), PATH=f'{tmp_path}:{os.environ["PATH"]}')
+    for binary in (launcher, SOURCE / 'bin/pimux'):
+        result = subprocess.run([str(binary), 'update'], env=env, text=True, capture_output=True)
+        assert result.returncode == 2 and 'setup-tmux.sh' in result.stderr
+        assert launcher.read_bytes() == before
+    launcher.write_text('#!/bin/bash\n# pimux-managed: previous launcher\n')
+    old = launcher.read_bytes()
+    conflict = home / '.config/pimux/workspace_view.py'
+    conflict.write_text('unrelated local module\n')
+    assert install(home).returncode != 0
+    assert conflict.read_text() == 'unrelated local module\n'
+    assert launcher.read_bytes() == old
+
+
+def test_main_updater_preserves_install_source(tmp_path, monkeypatch):
+    home = tmp_path / 'main'
+    home.mkdir()
+    monkeypatch.setenv('PIMUX_INSTALL_CHANNEL', 'main')
+    assert install(home).returncode == 0
+    curl = tmp_path / 'curl'
+    curl.write_text('''#!/usr/bin/env bash
+while (( $# )); do
+    if [[ $1 == https://* ]]; then printf '%s\\n' "$1"; fi
+    if [[ $1 == -o ]]; then destination=$2; break; fi
+    shift
+done
+cat > "$destination" <<'END'
+echo "installer $PIMUX_NO_OPEN $*"
+END
+''')
+    curl.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), PATH=f'{tmp_path}:{os.environ["PATH"]}')
+    result = subprocess.run([str(home / '.local/bin/pimux'), 'update'], env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    if sys.platform == 'darwin':
+        assert result.stdout.splitlines() == ['https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh', 'installer 1 ']
+    else:
+        assert result.stdout.splitlines() == ['https://raw.githubusercontent.com/2-mo/pimux/main/install.sh', 'installer 1 --main']
+
+
+def test_doctor_clipboard_payload_matches_the_visible_sample(server):
+    import base64
+    env, _ = server
+    master, slave = os.openpty()
+    try:
+        proc = subprocess.Popen([str(SOURCE / 'bin/pimux'), 'doctor', '--clipboard'], env=env,
+                                stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+        output = bytearray()
+        assert wait_terminal(proc, master, output=output) == 0
+        while select.select([master], [], [], .01)[0]:
+            data = os.read(master, 4096)
+            if not data:
+                break  # EOF remains readable on Darwin PTYs.
+            output.extend(data)
+        payload = re.search(rb'\x1b]52;c;([^\x07]+)\x07', output)
+        assert payload and base64.b64decode(payload[1]) == b'pimux clipboard test'
+    finally:
+        os.close(master)
+        os.close(slave)

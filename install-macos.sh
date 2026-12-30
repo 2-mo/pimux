@@ -7,6 +7,11 @@ if [[ $(uname -s) != Darwin ]]; then
     exit 1
 fi
 
+if [[ $# != 0 ]]; then
+    printf 'Usage: bash install-macos.sh\n'
+    [[ $# == 1 && ( $1 == --help || $1 == -h ) ]] && exit 0
+    exit 2
+fi
 brew=$(type -P brew || true)
 if [[ -z $brew && -x /opt/homebrew/bin/brew ]]; then
     brew=/opt/homebrew/bin/brew
@@ -23,11 +28,12 @@ fi
     printf 'Installing PiMux from commit %s\n' "$(git -C "$stage/pimux" rev-parse --short HEAD)"
     "$brew" install bash tmux ncurses python@3.14 uv
     prefix=$("$brew" --prefix)
+    export PIMUX_INSTALL_PATH=$PATH
     export PATH="$prefix/opt/python@3.14/libexec/bin:$prefix/opt/ncurses/bin:$prefix/bin:$PATH"
     export PIMUX_BASH="$prefix/opt/bash/bin/bash"
-    "$PIMUX_BASH" "$stage/pimux/scripts/setup-tmux.sh"
+    PIMUX_INSTALL_CHANNEL=main "$PIMUX_BASH" "$stage/pimux/scripts/setup-tmux.sh"
 )
 
-if [[ -t 0 && -t 1 ]]; then
-    exec "$HOME/.local/bin/pimux" hosts manage
+if [[ -t 0 && -t 1 && ${PIMUX_NO_OPEN:-0} != 1 ]]; then
+    exec "$HOME/.local/bin/pimux"
 fi

@@ -187,6 +187,37 @@ def test_upgrade_requires_explicit_y_on_controlling_terminal(installer, answer):
         assert 'https://raw.githubusercontent.com/2-mo/pimux/main/install.sh' in result.stderr
 
 
+@pytest.mark.parametrize('channel', ['source', 'main', 'release'])
+def test_dependency_guidance_preserves_the_install_channel(installer, channel):
+    run, commands, _ = installer
+    result = run(code=f'PIMUX_INSTALL_CHANNEL={channel} installer_next_step')
+    assert result.returncode == 0 and not commands()
+    if channel == 'source':
+        assert 'bash scripts/setup-tmux.sh' in result.stderr and 'bash install-pimux.sh' not in result.stderr
+    else:
+        assert 'bash install-pimux.sh' in result.stderr
+        assert ('--main' in result.stderr) == (channel == 'main')
+
+
+@pytest.mark.parametrize('status', [0, 9])
+def test_prompt_install_keeps_errors_without_extra_shell_setup(installer, status):
+    run, _, _ = installer
+    result = run(code='''curl() {
+    cat > "${!#}" <<'SCRIPT'
+echo "progress"
+if [ "$FAIL" != 0 ]; then echo "failed to install" >&2; exit "$FAIL"; fi
+echo "Please follow the steps for your shell to complete the installation:"
+echo "edit global profile"
+SCRIPT
+}
+export FAIL=''' + str(status) + '''
+install_starship''')
+    assert result.returncode == status
+    assert 'progress' in result.stdout and 'edit global profile' not in result.stdout
+    assert ('PiMux loads Starship' in result.stdout) == (status == 0)
+    assert ('failed to install' in result.stderr) == (status != 0)
+
+
 def test_upgrade_accepts_y_with_script_stdin_pipe(installer):
     run, commands, tools = installer
     result = run(answer='y\n')

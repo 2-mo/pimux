@@ -267,9 +267,16 @@ def test_real_proxyjump_uses_openssh_configuration_and_verified_keys(endpoints, 
             try:
                 assert workspace.open()['identity'][0] == row['snapshot']['node_id']
                 assert workspace.peer_key == row['host_key']
+                master = workspace.process
+                assert workspace.resources()['resources']['data']['memory_total_kib'] > 0
+                assert workspace.process is master
             finally:
                 workspace.close()
-        else: assert row['status'] == 'host_key_error' and row['snapshot'] is None, row
+        else:
+            assert row['status'] == 'host_key_error' and row['snapshot'] is None, row
+            assert 'Jump 1 (gateway)' in row['reason'], row
+            with pytest.raises(ValueError, match=r'Jump 1 \(gateway\)'):
+                Workspace(host).open()
         assert known.read_bytes() == known_before
         assert not marker.exists() and not control.exists()
     finally:
@@ -328,6 +335,25 @@ def test_unreachable_listener_is_bounded_and_keeps_the_healthy_snapshot(endpoint
     assert rows[1]['status'] in {'ssh_error', 'timeout'} and rows[1]['snapshot'] is None
 
 
+def test_workspace_keeps_its_verified_connection_through_a_short_stall(endpoints):
+    """Freeze a disposable server long enough to miss several one-second probes."""
+    manifest, _, docker = endpoints
+    beta = manifest['containers']['beta']
+    workspace = Workspace(manifest['hosts'][1])
+    try:
+        before = workspace.open()
+        master = workspace.process
+        docker('pause', beta)
+        try:
+            time.sleep(4)
+        finally:
+            docker('unpause', beta)
+        assert workspace.refresh() == before
+        assert workspace.process is master and master.poll() is None
+    finally:
+        workspace.close()
+
+
 def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
     manifest, _, docker = endpoints
     a, b = (Workspace(host) for host in manifest['hosts'])
@@ -335,6 +361,14 @@ def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
         first, second = a.open(), b.open()
         assert first['identity'] != second['identity']
         assert first['sessions'] == second['sessions']
+        master = b.process
+        caps = b.resources()
+        assert caps['resources']['data']['memory_total_kib'] > 0
+        assert caps['network']['reason'] == caps['sessions']['reason'] == 'not_requested'
+        assert b.process is master and master.poll() is None
+        assert b.switch_socket()['instance'] is None and b.tmux_socket == 'default'
+        assert b.switch_socket()['sessions'] == second['sessions']
+        assert b.tmux_socket == b.host['socket'] == 'pimux' and b.process is master
         b.run('create', instance=second['instance'], name='实验 一')
         experiment = next(s for s in b.refresh()['sessions'] if s['name'] == '实验 一')
         wid, pane, *_ = experiment['panes'][0]
@@ -494,3 +528,116 @@ def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, t
                         'tmux', '-L', 'pimux', 'kill-session', '-t', '=dashboard-test'], capture_output=True)
         os.close(master)
         os.close(slave)
+
+
+def test_two_connected_servers_do_not_share_or_block_channels(endpoints):
+    from workspaces_ui import Dashboard
+    manifest, mode, _ = endpoints
+    view = Dashboard(manifest['hosts'], [])
+    processes = {}
+    try:
+        for hid in ('alpha', 'beta'):
+            view.select_server(hid)
+            assert view.on_key('KEY_ENTER')
+            view.execute(None)
+            assert view.selected == (hid, '$0', '', '')
+            processes[hid] = view.links[hid].process
+        assert len({p.pid for p in processes.values()}) == 2
+        mode('timeout')
+        assert not view.on_key('g')
+        blocked = view.resource_jobs['beta']
+        assert not view.on_key('KEY_ESCAPE')
+        for key in ('KEY_LEFT', 'KEY_UP', 'KEY_ENTER', 'g'):
+            assert not view.on_key(key)
+        view.resource_jobs['alpha'].result(timeout=5)
+        view.refresh()
+        assert view.selected == ('alpha', '$0', '', '') and 'alpha' in view.snapshots
+        assert not blocked.done() and 'beta' not in view.snapshots
+        for hid, process in processes.items():
+            assert view.links[hid].process is process and process.poll() is None
+    finally:
+        start = time.monotonic()
+        view.close()
+        assert time.monotonic() - start < 4
+        assert all(process.poll() is not None for process in processes.values())
+
+
+def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_path):
+    """Real SSH clients can choose different windows and detach together."""
+    import fcntl
+    import select
+    import struct
+    import termios
+    from tests.test_pimux import wait_terminal
+    manifest, _, docker = endpoints
+    host = manifest['hosts'][0]
+    config = tmp_path / 'parallel.json'
+    config.write_text(json.dumps(dict(version=1, hosts=[host])))
+    env = dict(os.environ, TERM='xterm-256color', TMUX_TMPDIR=str(tmp_path))
+    clients = []
+
+    def remote(*args):
+        return docker('exec', manifest['containers']['alpha'], 'runuser', '-u', 'fixture', '--',
+                      'tmux', '-L', 'pimux', *args).strip()
+
+    def wait_for(test):
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            if test():
+                return
+            for _, master, _, output in clients:
+                if select.select([master], [], [], .02)[0]:
+                    output.extend(os.read(master, 65536))
+        pytest.fail(str([out[-850:] for _, _, _, out in clients]))
+
+    def attach(keys, count):
+        master, slave = os.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 110, 0, 0))
+        process = subprocess.Popen([str(ROOT / 'bin/pimux'), 'hosts', '--config', str(config), 'manage'],
+                                   env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+        output = bytearray()
+        clients.append((process, master, slave, output))
+        wait_for(lambda: b'Remote servers' in output)
+        output.clear()
+        os.write(master, b'\r')
+        wait_for(lambda: b'Remote servers' in output and b'shared  $0' in output)
+        output.clear()
+        os.write(master, keys)
+        wait_for(lambda: len(remote('list-clients', '-F', '#{client_name}').splitlines()) == count)
+        return master
+
+    extra = remote('new-window', '-d', '-t', '$0:', '-n', 'parallel-log', '-P', '-F',
+                   '#{window_id}', 'exec sleep 300')
+    try:
+        initial = remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}')
+        first = attach(b'\r', 1)
+        second = attach(b'/parallel-log\r', 2)
+        state = remote('list-clients', '-F', '#{session_name} #{window_name} #{@pimux_origin}').splitlines()
+        assert any(line.strip() == 'shared work' for line in state), state
+        assert any(line.startswith('pimux-ssh-') and line.endswith(' parallel-log $0') for line in state), state
+        os.write(second, b'\x02p')
+        wait_for(lambda: remote('list-clients', '-F', '#{window_name}').splitlines() == ['work', 'work'])
+        os.write(first, b'\x02n')
+        wait_for(lambda: 'shared parallel-log' in remote('list-clients', '-F', '#{session_name} #{window_name}'))
+        assert ' work' in remote('list-clients', '-F', '#{session_name} #{window_name}')
+        assert remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}') == initial
+        attach(b'/parallel-log\r', 3)
+        attach(b'/parallel-log\r', 4)
+        for _, master, _, output in clients:
+            output.clear()
+            os.write(master, b'\x02d')
+        wait_for(lambda: all(b'Remote servers' in output and b'shared  $0' in output
+                             for _, _, _, output in clients))
+        for process, master, _, _ in clients:
+            os.write(master, b'q')
+            assert wait_terminal(process, master) == 0
+        assert remote('list-sessions', '-F', '#{session_name}') == 'shared'
+        assert remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}') == initial
+    finally:
+        for process, master, slave, output in clients:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                wait_terminal(process, master)
+            os.close(master)
+            os.close(slave)
+        remote('kill-window', '-t', extra)

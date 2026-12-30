@@ -1,10 +1,24 @@
 #!/usr/bin/env bash
-# Download and install the latest complete PiMux release.
+# Install the latest Linux release or opt into the main branch.
 set -euo pipefail
 [[ $(uname -s) == Linux ]] || {
-    printf 'This download installer supports Linux. For the macOS source preview, use a reviewed checkout and scripts/setup-tmux.sh; see docs/macos.md.\n' >&2
+    printf 'This installer supports Linux. On macOS use install-macos.sh or see https://2-mo.github.io/pimux/docs/macos/.\n' >&2
     exit 1
 }
+if [[ $# == 1 && $1 == --main ]]; then
+    command -v git >/dev/null || { printf 'The main branch installer requires git.\n' >&2; exit 1; }
+    install_work=$(mktemp -d)
+    trap 'rm -rf -- "$install_work"' EXIT
+    git clone --quiet --depth 1 --branch main https://github.com/2-mo/pimux.git "$install_work/pimux"
+    printf 'Installing PiMux from main at %s\n' "$(git -C "$install_work/pimux" rev-parse --short HEAD)"
+    PIMUX_INSTALL_CHANNEL=main bash "$install_work/pimux/scripts/setup-tmux.sh"
+    exit
+fi
+if [[ $# != 0 ]]; then
+    printf 'Usage: bash install.sh [--main]\n'
+    [[ $# == 1 && ( $1 == --help || $1 == -h ) ]] && exit 0
+    exit 2
+fi
 for dependency in curl tar sha256sum; do
     command -v "$dependency" >/dev/null 2>&1 || {
         printf 'PiMux installer requires %s.\n' "$dependency" >&2
@@ -23,4 +37,4 @@ tar --extract --gzip --no-same-owner --file "$install_work/pimux-linux.tar.gz" -
 installer="$install_work/pimux/scripts/setup-tmux.sh"
 # Keep installation working while the latest release still has the previous layout.
 [[ -f $installer ]] || installer="$install_work/pimux/setup-tmux.sh"
-bash "$installer"
+PIMUX_INSTALL_CHANNEL=release bash "$installer"

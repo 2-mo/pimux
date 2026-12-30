@@ -1,81 +1,55 @@
 # PiMux
 
-面向科研与项目开发的 tmux 工作台。
+在终端里选服务器、看空闲显存、回到正在跑实验的分屏。可以在 Linux 上直接管理本机会话，也可以从 Mac 同时管理多台服务器。
 
-[English](../README.md)
+[中文官网](https://2-mo.github.io/pimux/zh/) · [快速上手](quickstart.zh-CN.md) · [快捷键](shortcuts.zh-CN.md) · [English](../README.md)
 
-![PiMux 工作区：训练、日志与终端分屏，底部显示当前目录、代理状态和显卡活动](screenshots/workspace.png)
+![PiMux 服务器列表与实验会话，当前选中日志分屏](screenshots/servers-zh.svg)
 
-## 安装 · Linux
+## 安装
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh | bash && export PATH="$HOME/.local/bin:$PATH"
-```
+以下命令安装 **main 分支当前版本**。[Linux 稳定版](https://github.com/2-mo/pimux/releases/latest) 单独发布。如果要使用下文的多服务器界面，请安装 main 或更新后的 [Homebrew 预览版](macos.zh-CN.md)。
 
-Debian/Ubuntu 会自动补齐 tmux 等终端依赖。
+### macOS
 
-## 安装 · macOS 测试版
+已用 Homebrew 安装 `pimux-preview` 时，直接运行 `brew update && brew upgrade 2-mo/pimux/pimux-preview` 更新。如果仍然打开旧版，用 `type -a pimux` 查看命令顺序。
 
-要安装最新的多服务器管理功能，在已安装 Homebrew 的 Apple silicon Mac（macOS 15+）上运行下面两条命令。
+建议使用 Apple 芯片、macOS 15 或更高版本，先安装 Git 和 [Homebrew](https://brew.sh/)。在交互终端里安装完成后，会直接打开服务器列表。
 
 ```sh
-wget -O install-pimux.sh https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh
-bash install-pimux.sh
+curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh -o install-pimux.sh &&
+  bash install-pimux.sh
 ```
 
-安装完成后会打开远程服务器界面。再次执行这两条命令即可更新到 `main` 的最新代码。已发布的 Homebrew 测试版安装方式见 [Mac 指南](macos.md)。
+### Linux
 
-Mac GPU 页面显示原生芯片型号和核心数；只有驱动提供有效计数时才显示利用率。共享统一内存不会标为独立显存，温度、功耗和逐进程 GPU 内存等不可用指标不会填成零。
+需要 Git 和 Bash。安装器会检查终端依赖，在修改 apt 软件包前征求确认。
 
-## 使用
-
-```bash
-pimux
+```sh
+curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o install-pimux.sh &&
+  bash install-pimux.sh --main
 ```
 
-- 按 `n` 新建会话；`/` 按项目、程序或目录搜索分屏，Enter 直达。
-- 通过树形菜单找到**显卡、磁盘、IP、端口、代理和设置**；`Tab` 切换区域，`q` 返回。
-- 进入会话后，先按并松开 `Ctrl-a`，再按 `-` 上下分屏、`v` 左右分屏、`h` 打开菜单、`d` 离开并保留任务。
-- 让 agent 通过 `pimux tmux` 自行组织实验窗口：[后台管理说明](agents.zh-CN.md)。
+重新打开终端，或执行 `export PATH="$HOME/.local/bin:$PATH"`。依赖、启动文件改动、稳定版、升级和卸载方式见[安装指南](install.zh-CN.md)。
 
-## 终端明暗主题
+## 开始工作
 
-无法判断背景时，PiMux 使用终端自身的默认字色，浅色和深色终端都能保持可读。`auto` 在 tmux 外可参考 `COLORFGBG` 调色板提示，但这不是精确的背景检测；tmux 内会忽略可能从其他客户端继承的提示。主题检测不发送终端查询，也不读取键盘输入。
+| 在 Mac 上 | 在 Linux 服务器上 |
+| --- | --- |
+| 运行 `pimux`，按 `/` 搜已有的 SSH 别名。 | 运行 `pimux` 浏览，或用 `pimux -n vision` 开始一个项目。 |
+| `Enter` 连接，再按 `/` 搜会话、目录或程序。 | 按 `/` 查找分屏，`d` 预览，`Enter` 进入。 |
+| `g` 查看当前机器资源，`G` 对比已连接的服务器。 | 先按 `Ctrl-a` 并松开，再按 `g` 查看本机 GPU。 |
+| `Enter` 进入。离开时用远端的 tmux 快捷键，通常是 `Ctrl-b` 后按 `d`。 | `Ctrl-a` 后按 `d` 离开，运行 `pimux -n vision` 回到原会话。 |
 
-- `pimux theme`：查看当前模式、实际配色和来源。
-- `pimux theme light` / `pimux theme dark`：保存浅色 / 深色配色；`pimux theme auto` 恢复自动模式。
-- `PIMUX_THEME=light pimux`：仅为本次进程覆盖已保存的设置，也支持 `auto` / `dark`。
+两端均可用 `pimux local` 或 `pimux hosts manage` 指定入口。用 `pimux home local`、`pimux home servers` 或 `pimux home auto` 设置首页。按 `L` 切换服务器页语言，或运行 `pimux language zh`、`pimux language en`。
 
-设置保存在 `~/.config/pimux/theme`。重新打开管理页或弹窗即可应用，不重启会话和任务。管理页、GPU 和其他工具页共用主题；`NO_COLOR` 下保留选中提示。tmux 状态栏继续使用前景与深色背景成对的配色。
+浏览列表只读取本地配置，连接使用系统 OpenSSH。远程工作区需要 Linux、Python 3.10+、tmux 3.2+ 和已核实的 SSH 主机密钥。远端辅助代码在内存中运行。离开会话后程序继续在服务器上运行，关闭共享会话则会结束所有客户端正在使用的程序。
 
-## 更新
+## 使用指南
 
-Linux：
+- [完成第一次连接](quickstart.zh-CN.md) 与[本机会话和工具](guide.zh-CN.md)
+- [管理远程服务器](hosts.zh-CN.md) 与[排查跳板机、Tailscale 和隧道](networking.zh-CN.md)
+- [多机科研工作流](research.zh-CN.md) 与 [Agent 后台操作](agents.zh-CN.md)
+- [安装异常、断线与会话消失排查](troubleshooting.zh-CN.md)
 
-```bash
-pimux update
-```
-
-Mac 测试版使用 `brew update && brew upgrade 2-mo/pimux/pimux-preview` 更新，使用 `brew uninstall 2-mo/pimux/pimux-preview` 卸载。运行时和会话注意事项见 [Mac 指南](macos.md)。
-
-## 看看怎么用
-
-演示工作区与示例显卡数据。
-
-**按项目、程序或目录找窗口，常用工具集中在树形菜单。**
-
-![会话管理：搜索会话、运行程序与项目目录](screenshots/manager.png)
-
-**快速找空卡，查看显存与完整进程命令。**
-
-![显卡详情：利用率、显存、变化趋势和进程命令](screenshots/gpu.png)
-
-**统一设置环境变量，敏感值默认遮蔽。**
-
-![环境管理：默认值、继承值和遮蔽的令牌](screenshots/environment.png)
-
-**在一个页面开启、关闭或修改代理。**
-
-![代理管理：保存的地址、当前终端状态与操作入口](screenshots/proxy.png)
-
-[完整说明](guide.zh-CN.md) · [更新记录](CHANGELOG.md) · [Apache-2.0](../LICENSE)
+[更新记录](CHANGELOG.md) · [开发验证](development.md) · [Apache-2.0](../LICENSE)

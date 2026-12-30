@@ -1,10 +1,21 @@
 # 后台终端管理
 
-[English](agents.md) · [快速开始](README.zh-CN.md)
+[English](agents.md) · [快速开始](quickstart.zh-CN.md)
 
 Codex、Claude、DeepSeek 等能执行 shell 命令的 agent，都可以通过 `pimux tmux 命令 ...` 管理实验终端。会话、窗口名、布局、启动命令、复用和清理由 agent 自行规划；PiMux 在选定的工作空间服务上执行原生 tmux 命令，这些终端也会出现在 PiMux 界面里。
 
 无需交互终端或针对某个模型的额外设置。参数、标准输入、标准输出、标准错误和原生命令的退出码原样保留。启动器直接将执行权交给原生 tmux 客户端，因此取消信号会到达该客户端，不会只结束外层包装而留下等待进程。用 `-F` 指定输出格式，`pimux tmux list-commands` 可查看可用命令。
+
+## 先只读定位目标
+
+```sh
+pimux ls --json
+pimux ls --json 'vision python'
+```
+
+输出包含 `version`（当前为 1）、`socket`、`server_pid` 和 `panes`。没有运行中的 tmux 服务时，进程 ID 为 `null`，分屏列表为空。每个分屏带有会话、窗口、分屏的 ID 和名称或序号，以及 `program`、`path`、`active`、`exited`、`exit_status`、`activity` 和 `mouse`。`active` 表示窗口内的选中状态。`activity` 是 tmux 提供的窗口活动时间，不代表训练进度。
+
+多个关键词按字面匹配同一行，忽略大小写。这个查询不启动服务、不读取滚动历史、不改变焦点。路径和命令仍可能包含隐私。切换主机、账号、套接字或服务重启后请重新获取 ID。Mac 的本机列表和远端会话分开，查询远端概览用 `pimux hosts inspect gpu-lab --json`。
 
 ## 查找或创建工作空间
 
