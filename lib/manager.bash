@@ -67,8 +67,8 @@ manager() (
     local sid wid key answer name current='' error='' i count root resized=false
     local query='' query_cursor=0 searching=false suggestion current_window='' current_pane='' preview_target pane
     local navigation=false nav_index nav_position=0 nav_id=manager nav_focus=auto nav_offset=0 sidebar_width=0 local_x
-    local server_pid ui_pid ui_in ui_out terminal_fd
-    local nav_identity nav_parent nav_key
+    local server_pid ui_pid ui_in ui_out terminal_fd action_file action_id
+    local nav_identity nav_parent nav_key repaint=false search_root='' search_window='' search_offset=0
     local -a roots=() windows=() panes=() pane_indices=()
     local -a nav_ids=() nav_parents=() nav_keys=() nav_visible=()
     local -A nav_expanded=([workspace]=1 [resources]=1 [network]=1 [settings]=1)
@@ -84,6 +84,7 @@ manager() (
         printf '\033[?1000l\033[?1006l\033[0m\033[?7h\033[?25h\033[?1049l'
     }
     enter_manager() {
+        repaint=true
         stty -icanon -echo min 1 time 0
         printf '\033[?1049h\033[?25l\033[?7l\033[?1000h\033[?1006h'
     }
@@ -117,6 +118,7 @@ manager() (
             [[ ${expanded[$index]} != 1 ]] || opened+=" $index"
         done
         {
+            if [[ $repaint == true ]]; then printf '\n'; repaint=false; fi
             printf '%s\0' "$PIMUX_LANGUAGE" "$cols" "$rows" "$selected" "$offset" "$visible" \
                 "$searching" "$query" "$query_cursor" "${error//$'\n'/ }" "$sidebar_width" "$nav_focus" \
                 "$nav_id" "$nav_offset" "$current" "$current_window" "$current_pane"
@@ -145,6 +147,7 @@ manager() (
         [[ $(tmux display-message -p -t "$target" "$format" 2>/dev/null) == "$expected" ]]
     }
     finish_manager() {
+        [[ -z ${action_file:-} ]] || rm -f -- "$action_file"
         restore_manager
         exec {ui_in}>&-
         wait "$ui_pid"
@@ -279,17 +282,33 @@ manager() (
                 $'\e[3~') query="${query:0:query_cursor}${query:query_cursor+1}" ;;
                 $'\025') query=''; query_cursor=0 ;;
                 $'\013') query="${query:0:query_cursor}" ;;
-                $'\e') query=''; query_cursor=0; searching=false; selected=0; offset=0; continue ;;
+                $'\e') query=''; query_cursor=0; searching=false; selected=0; offset=$search_offset
+                    current=$search_root; current_window=$search_window; continue ;;
+                $'\004') key=d; navigation=true ;;
                 ''|$'\e[A'|$'\eOA'|$'\e[B'|$'\eOB'|$'\e[5~'|$'\e[6~') ;;
                 *)
                     if [[ ! $key =~ [[:cntrl:]] ]]; then
                         query="${query:0:query_cursor}$key${query:query_cursor}"; query_cursor=$((query_cursor + ${#key}))
                     fi ;;
             esac
-            case $key in
-                ''|$'\e[A'|$'\eOA'|$'\e[B'|$'\eOB'|$'\e[5~'|$'\e[6~') ;;
-                *) selected=0; offset=0; continue ;;
-            esac
+            if [[ $navigation != true ]]; then
+                case $key in
+                    ''|$'\e[A'|$'\eOA'|$'\e[B'|$'\eOB'|$'\e[5~'|$'\e[6~') ;;
+                    *) selected=0; offset=0; continue ;;
+                esac
+            fi
+        fi
+        if [[ $key == : || $key == $'\020' ]]; then
+            action_file=$(mktemp)
+            manager_view menu_ui "$action_file" --home
+            action_id=''
+            IFS= read -r action_id < "$action_file" || true
+            rm -f -- "$action_file"; action_file=''
+            key=''
+            for i in "${!nav_ids[@]}"; do
+                [[ ${nav_ids[i]} != "$action_id" ]] || key=${nav_keys[i]}
+            done
+            [[ -n $key ]] || continue
         fi
         case $key in
             ''|a|d|p|x)
@@ -299,7 +318,12 @@ manager() (
                 fi ;;
         esac
         case $key in
-            /) nav_focus=false; searching=true; query_cursor=${#query}; selected=0; offset=0 ;;
+            /)
+                if [[ -z $query ]]; then
+                    search_root=${roots[selected]:-}; search_window=${windows[selected]:-}; search_offset=$offset
+                fi
+                nav_focus=false; searching=true; query_cursor=${#query}; selected=0; offset=0 ;;
+            r|$'\014') repaint=true ;;
             s) nav_focus=false ;;
             u) manager_view __update ;;
             q|$'\e') return ;;
@@ -351,6 +375,7 @@ manager() (
                 fi
                 ;;
             n)
+                repaint=true
                 printf '\033[?1000l\033[?1006l\033[%s;1H\033[2K\033[?25h' "$rows"
                 stty "$terminal_mode"
                 suggestion=$(printf '%s' "${PWD##*/}" | sed 's/[.:$#{}[:cntrl:]]/-/g; s/^-*//')
@@ -373,6 +398,7 @@ manager() (
                 return
                 ;;
             x)
+                repaint=true
                 (( count > 0 )) || continue
                 sid=${roots[selected]}; wid=${windows[selected]}
                 printf '\033[%s;1H\033[2K\033[1m' "$rows"

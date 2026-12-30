@@ -1,9 +1,7 @@
 # pimux-managed: shared navigation model for the home screen and action menu.
 """One set of groups, labels and keys for both entry points."""
 
-import argparse
 from dataclasses import dataclass, replace
-import sys
 
 from rich.text import Text
 
@@ -99,13 +97,19 @@ def row(node, *, expanded=False, last=False, selected=False, focused=True, width
     return line
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--dump", choices=["home", "menu"], required=True)
-    args = parser.parse_args()
-    for entry in entries(args.dump):
-        sys.stdout.buffer.write(("\0".join((entry.identity, entry.parent, entry.key)) + "\0").encode())
-
-
-if __name__ == "__main__":
-    main()
+def actions(nodes, query):
+    """Search every available action in both languages, including folded groups."""
+    terms = query.casefold().split()
+    groups = {node.identity: node for node in nodes if not node.parent}
+    matches = []
+    for node in nodes:
+        if not node.parent:
+            continue
+        group = groups[node.parent]
+        label = f"{node.english} {node.chinese} {node.identity}".casefold()
+        words = f"{label} {group.english} {group.chinese}".casefold()
+        if all(term in words for term in terms):
+            # Prefer direct matches over group-wide results. Stable sorting keeps
+            # shortcuts in the familiar menu order for equally relevant entries.
+            matches.append((all(term in label for term in terms), node))
+    return [node for _, node in sorted(matches, key=lambda item: not item[0])]

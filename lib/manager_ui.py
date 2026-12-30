@@ -139,7 +139,7 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     elif query:
         search.append_text(text(query, CYAN))
     else:
-        search.append(tr("Find a pane by project, program or path", "按项目、程序或目录搜索分屏"), style=MUTED)
+        search.append(tr("Search by project, program or path", "按项目、程序或目录搜索分屏"), style=MUTED)
     search.no_wrap, search.overflow = True, "ellipsis"
     search_bar = Table.grid(Column(width=search_width), Column(width=position.cell_len, justify="right"), expand=True)
     search_bar.add_row(search, position)
@@ -192,6 +192,7 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
         hints = [("↑↓", tr("select", "选择")), ("Enter", tr("open", "进入")), ("Esc", tr("clear", "清除"))]
         if width >= 80:
             hints.insert(1, ("←→", tr("edit", "编辑")))
+            hints.insert(-1, ("Ctrl-d", tr("preview", "预览")))
     else:
         hints = [("Tab", tr("menu", "菜单")), ("/", tr("search", "搜索")), ("Enter", tr("open", "进入"))]
         hints.append(("q", tr("back", "返回")))
@@ -202,6 +203,8 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
         else:
             hints = [("Tab", tr("menu", "菜单")), ("/", tr("find", "搜索")),
                      ("Enter", tr("open", "进入")), ("q", "")]
+    if not searching:
+        hints.insert(1, (":", tr("actions", "操作")))
     focused = next((entry for entry in entries if entry.selected), None)
     message = text(error, "red") if error else text(
         " " + focused.path if focused and focused.path and main_width < 64 and not nav_focused else
@@ -210,12 +213,16 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     message.no_wrap, message.overflow = True, "ellipsis"
     if not error and not nav_focused and not searching:
         actions = [("n", tr("new session", "新建会话"))]
+        if not focused:
+            actions.extend([("b", tr("servers", "远程服务器")), ("?", tr("help", "帮助"))])
         if focused:
             target = (tr("pane", "分屏") if focused.pane else
                       tr("window", "窗口") if focused.name else tr("session", "会话"))
             actions.append(("x", tr(f"close {target} (confirm)", f"关闭{target}（确认）")))
-            if focused.name and width >= 80:
+            if width >= 65:
                 actions.append(("d", tr("preview", "预览")))
+            if width >= 80:
+                actions.append(("p", tr("unpin" if focused.pinned else "pin", "取消置顶" if focused.pinned else "置顶")))
         message = Group(message, key_hints(actions)) if focused and focused.path and main_width < 64 else key_hints(actions)
     return screen(Group(*body), key_hints(hints), width, height, message=message)
 
@@ -252,7 +259,29 @@ def session_rows(sessions, pins, expanded, query, searching):
     return result
 
 
-def draw_frame(request, binary, socket, pins, control):
+class FramePainter:
+    """Do a full paint only at entry, on resize or after leaving the screen."""
+    def __init__(self):
+        self.size = None
+        self.lines = []
+
+    def paint(self, frame, width, height, focus):
+        lines = frame.split("\n")
+        if self.size != (width, height) or len(lines) != len(self.lines) or len(lines) < 2:
+            output = "\033[H\033[2J" + frame
+        else:
+            # Keep the title, search and focused row together. Use absolute
+            # positions for other changed lines so SSH needn't resend the tree.
+            output = "\033[H" + lines[0] + "\n\033[2K" + lines[1]
+            for index in range(2, len(lines)):
+                if index == focus or lines[index] != self.lines[index]:
+                    output += f"\033[{index + 1};1H\033[2K" + lines[index]
+        self.size, self.lines = (width, height), lines
+        sys.stdout.write(output)
+        sys.stdout.flush()
+
+
+def draw_frame(request, binary, socket, pins, control, painter):
     (language, width, height, selected, offset, visible, searching, query, cursor, error,
      sidebar, focus, nav_id, nav_offset, sid, wid, pane, expanded, *nodes) = request
     os.environ["PIMUX_LANGUAGE"] = language
@@ -279,8 +308,7 @@ def draw_frame(request, binary, socket, pins, control):
                              count=len(rows), query=query, searching=searching == "true", error=error,
                              sidebar_width=int(sidebar), nav_focused=focus == "true", nav_selected=nav_id,
                              nav_offset=int(nav_offset), query_cursor=int(cursor)), end="", width=width)
-    sys.stdout.write("\033[H\033[2J" + capture.get().rstrip("\n"))
-    sys.stdout.flush()
+    painter.paint(capture.get().rstrip("\n"), width, height, 3 + selected - offset)
     # Only machine IDs cross back to Bash. A click acts on the exact row *drawn*,
     # even if another client has since renamed a window or reordered the list.
     print(len(rows), selected, offset, focus, server or 0, len(page), file=control)
@@ -296,9 +324,13 @@ def main(binary, socket, pins):
         for node in navigation_entries("home"):
             print("|".join((node.identity, node.parent, node.key)), file=control)
         print("", file=control, flush=True)
+        painter = FramePainter()
         for line in sys.stdin.buffer:
+            if line == b"\n":
+                painter = FramePainter()
+                continue
             request = line.rstrip(b"\n").decode(errors="replace").split("\0")
-            draw_frame(request, binary, socket, pins, control)
+            draw_frame(request, binary, socket, pins, control, painter)
     return 0
 
 

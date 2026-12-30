@@ -2461,7 +2461,7 @@ manager
         os.write(master, b'/unique-tail')
 
         def query_is_rendered():
-            lines = bytes(output).rsplit(b'\x1b[H\x1b[2J', 1)[-1].splitlines()
+            lines = bytes(output).rsplit(b'\x1b[H', 1)[-1].splitlines()
             return len(lines) > 1 and '会话管理'.encode() in lines[0] and b'unique-tail' in lines[1]
 
         wait_for(query_is_rendered)
@@ -2755,3 +2755,28 @@ def test_manager_cannot_close_reused_ids_on_restarted_server(server):
                               env=env, capture_output=True)
     assert rejected.returncode != 0
     assert tmux("list-sessions", "-F", "#{session_name}") == "replacement"
+
+
+def test_quick_actions_use_keyboard_without_waiting_for_terminal_probes(server, preview_terminals):
+    env, tmux = server
+    env.pop("TERM_PROGRAM", None)
+    env.pop("TERM_PROGRAM_VERSION", None)
+    env["NO_COLOR"] = "1"
+    start, wait_for = preview_terminals
+    before = tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}")
+    process, master, _, output = start([str(SOURCE / "bin/pimux"), "local"], env)
+    wait_for(lambda: "会话管理".encode() in output)
+    os.write(master, b":")
+    wait_for(lambda: "查找操作".encode() in output)
+    os.write(master, "网络 远程\r".encode())
+    wait_for(lambda: "远程服务器".encode() in output.rsplit(b"\x1b[?1049h", 1)[-1]
+             and "暂无服务器".encode() in output)
+    # This PTY deliberately never responds to discovery. Waiting on it would
+    # delay first paint or swallow keys sent while opening a tool.
+    assert not any(seq in output for seq in (b"\x1bP+q", b"\x1b[>q", b"\x1b[6n", b"\x1b[?1006$p"))
+    output.clear()
+    os.write(master, b"q")
+    wait_for(lambda: "会话管理".encode() in output)
+    os.write(master, b"q")
+    assert wait_terminal(process, master) == 0
+    assert tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}") == before

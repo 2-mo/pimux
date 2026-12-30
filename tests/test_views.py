@@ -439,7 +439,7 @@ def test_manager_protocol_carries_pane_state(monkeypatch, capsys, tmp_path):
     fields = ["en", "100", "20", "1", "0", "12", "false", "", "0", "", "0",
               "auto", "manager", "0", "", "", "", "$2"]
     control = io.StringIO()
-    manager_ui.draw_frame(fields, "tmux", "/isolated", tmp_path / "pins", control)
+    manager_ui.draw_frame(fields, "tmux", "/isolated", tmp_path / "pins", control, manager_ui.FramePainter())
     assert "exit 2" in capsys.readouterr().out
     assert control.getvalue().splitlines() == ["2 1 0 false 55 2", "$2|||", "$2|@3||0"]
 
@@ -644,3 +644,57 @@ def test_window_preview_preserves_multiline_program_name(monkeypatch):
     assert blocks[0][0].plain == text('%1 · PID 101 · ' + program).plain
     assert blocks[0][1].plain == 'Process alive · last command exit 7'
     assert blocks[0][2].plain == 'Cwd: /work/child'
+
+
+def test_search_actions_across_languages_without_triggering_shortcuts(tmp_path, monkeypatch):
+    result = tmp_path / "result"
+    monkeypatch.setenv("PIMUX_LANGUAGE", "en")
+    menu = Menu(result)
+    menu.expanded.clear()
+    menu.selected = "network"
+    assert not menu.on_key(":")
+    for key in "qjx":
+        assert not menu.on_key(key)
+    assert menu.choices() == [] and not menu.on_key("KEY_ENTER")
+    menu.render(38, 8)
+    assert not result.exists()
+    assert not menu.on_key("KEY_ESCAPE")
+    assert menu.selected == "network" and not menu.expanded
+    menu.on_key(":")
+    for key in "资源 磁盘":
+        assert not menu.on_key(key)
+    assert menu.selected == "disk"
+    assert menu.on_key("KEY_ENTER") and result.read_text() == "disk\n"
+
+    monkeypatch.setenv("PIMUX_LANGUAGE", "zh")
+    home = Menu(result, home=True)
+    for key in "network ports":
+        assert not home.on_key(key)
+    assert home.selected == "ports"
+    home.render(44, 9)
+    assert home.on_key(SimpleNamespace(name="MOUSE_LEFT", mouse_xy=(4, 2)))
+    assert result.read_text() == "ports\n"
+    assert all(item.identity != "close-pane" for item in Menu(result, home=True).choices())
+
+
+def test_palette_cursor_edit_and_cancel_never_send_an_action(tmp_path):
+    result = tmp_path / "result"
+    view = Menu(result, home=True)
+    for key in ["p", "r", "o", "y", "KEY_LEFT", "x"]:
+        assert not view.on_key(key)
+    assert view.selected == "proxy"
+    assert view.on_key("KEY_ESCAPE")
+    assert not result.exists()
+
+
+def test_local_repaint_omits_unchanged_rows_and_resets_on_resize(capsys):
+    painter = manager_ui.FramePainter()
+    first = "PiMux\nfiltered\nunmoved-session\nother-session\nlong label"
+    painter.paint(first, 56, 5, 4)
+    assert capsys.readouterr().out.endswith(first)
+    painter.paint(first.replace("long label", "next"), 56, 5, 4)
+    delta = capsys.readouterr().out
+    assert "unmoved-session" not in delta and "\033[2J" not in delta
+    assert "\033[5;1H\033[2Knext" in delta
+    painter.paint(first, 80, 5, 3)
+    assert capsys.readouterr().out.endswith(first)

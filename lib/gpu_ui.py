@@ -2,6 +2,7 @@
 # Modified for PiMux language, mouse events and terminal cleanup. See LICENSE.
 """The small terminal surface needed by the bundled GPU dashboard."""
 
+from contextlib import contextmanager
 import os
 import signal
 import sys
@@ -85,20 +86,41 @@ def input_field(value, cursor, width, *, hidden=False):
     return field
 
 
+@contextmanager
+def terminal_input():
+    """Use terminfo for key decoding without waiting for terminal replies.
+
+    A PTY, SSH hop or multiplexer can swallow capability queries. Blessed's
+    startup inquiries would then block the very first paint for seconds. Keep
+    its locked-version integration here, separate from Rich's color handling.
+    """
+    from blessed.terminal import Terminal, TermcapResponse
+
+    class InputTerminal(Terminal):
+        def detect_term_program(self, *args, **kwargs):
+            return True  # let wcwidth use TERM and TERM_PROGRAM
+
+    no_color = os.environ.pop("NO_COLOR", None)
+    try:
+        term = InputTerminal(stream=console.file, _xtgettcap_data=TermcapResponse(supported=False))
+    finally:
+        if no_color is not None:
+            os.environ["NO_COLOR"] = no_color
+    # The same click + SGR modes as the Bash manager. Enable them locally
+    # so Blessed decodes mouse reports even when the device ignores DECRQM.
+    with term.cbreak():
+        try:
+            term._dec_mode_set_enabled(1000, 1006)
+            yield term
+        finally:
+            term._dec_mode_set_disabled(1000, 1006)
+
+
 def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None):
     refresh()
     if not console.is_terminal or not sys.stdin.isatty():
         console.print(render(console.width, console.height))
         return 0
-    from blessed import Terminal
-
-    # Rich honors NO_COLOR; Blessed still needs capabilities for input protocols.
-    no_color = os.environ.pop("NO_COLOR", None)
-    try:
-        term = Terminal(stream=console.file)
-    finally:
-        if no_color is not None:
-            os.environ["NO_COLOR"] = no_color
     aliases = {"\r": "KEY_ENTER", "\n": "KEY_ENTER", "\x1b": "KEY_ESCAPE",
                "KEY_EXIT": "KEY_ESCAPE"}
 
@@ -107,7 +129,7 @@ def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None):
 
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        with term.cbreak(), term.mouse_enabled(timeout=0.5), Live(
+        with terminal_input() as term, Live(
             console=console, screen=True, auto_refresh=False,
             redirect_stdout=False, redirect_stderr=False,
         ) as live:
