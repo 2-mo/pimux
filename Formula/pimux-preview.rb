@@ -3,10 +3,10 @@ class PimuxPreview < Formula
 
   desc "Terminal workspace and remote server manager"
   homepage "https://github.com/2-mo/pimux"
-  url "https://github.com/2-mo/pimux.git", revision: "45342513a6855243938f6f455fb8131dfe9ff90f"
+  url "https://github.com/2-mo/pimux.git", revision: "e92619733ac5b4447b4cd6bbbb7d657c23c3380b"
   version "1.0.0-beta.2"
   license "Apache-2.0"
-  revision 3
+  revision 4
 
   depends_on "bash"
   depends_on macos: :sequoia
@@ -62,7 +62,7 @@ class PimuxPreview < Formula
     system formula_opt_bin("bash")/"bash", "-c", version_check,
            "pimux-check", libexec/"lib/tmux_compat.bash", formula_opt_bin("tmux")/"tmux"
     (libexec/".pimux-homebrew").write "pimux-preview\n"
-    (libexec/"source-commit").write "45342513a6855243938f6f455fb8131dfe9ff90f" + "\n"
+    (libexec/"source-commit").write "e92619733ac5b4447b4cd6bbbb7d657c23c3380b" + "\n"
     pkgshare.install "docs", "packaging/homebrew/README.md"
 
     python = formula_opt_bin("python@3.14")/"python3.14"
@@ -93,7 +93,9 @@ class PimuxPreview < Formula
 
   def caveats
     <<~EOS
-      Open Network > Remote servers in the session manager to manage SSH hosts.
+      Run pimux to pick an SSH server or pimux local to browse this Mac.
+      Use pimux language zh for Chinese and pimux home local for a local start.
+      Press : to find an action, i for SSH routes, or G to compare connected hosts.
       No shell startup files or existing PiMux installation were changed.
       Use brew upgrade/uninstall pimux-preview to manage this package.
       Uninstall retains user settings, running sessions and remote key grants.
@@ -114,9 +116,12 @@ class PimuxPreview < Formula
     system libexec/".venv/bin/python", "-I", "-c", "import blessed, rich; print('runtime ready')"
     assert_match '"candidates": []', shell_output("#{bin}/pimux hosts discover --json")
     system bin/"pimux", "doctor"
+    assert_match '"channel": "homebrew"', shell_output("#{bin}/pimux doctor --json")
+    assert_equal "auto", shell_output("#{bin}/pimux home").strip
     system bin/"pimux", "tmux", "new-session", "-d", "-s", "brew"
     system bin/"pimux", "tmux", "split-window", "-d", "-h", "-t", "brew"
     assert_equal "2", shell_output("#{bin}/pimux tmux list-panes -t brew -F '\#{pane_id}'").lines.count.to_s
+    assert_match '"session": "brew"', shell_output("#{bin}/pimux ls --json")
     ready = ""
     50.times do
       ready = shell_output("#{bin}/pimux tmux show-options -pqv -t brew: @pimux_environment_ready").strip
