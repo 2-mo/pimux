@@ -267,9 +267,16 @@ def test_real_proxyjump_uses_openssh_configuration_and_verified_keys(endpoints, 
             try:
                 assert workspace.open()['identity'][0] == row['snapshot']['node_id']
                 assert workspace.peer_key == row['host_key']
+                master = workspace.process
+                assert workspace.resources()['resources']['data']['memory_total_kib'] > 0
+                assert workspace.process is master
             finally:
                 workspace.close()
-        else: assert row['status'] == 'host_key_error' and row['snapshot'] is None, row
+        else:
+            assert row['status'] == 'host_key_error' and row['snapshot'] is None, row
+            assert 'Jump 1 (gateway)' in row['reason'], row
+            with pytest.raises(ValueError, match=r'Jump 1 \(gateway\)'):
+                Workspace(host).open()
         assert known.read_bytes() == known_before
         assert not marker.exists() and not control.exists()
     finally:

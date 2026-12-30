@@ -30,7 +30,11 @@ class Dashboard:
         self.notes = [safe_text(note) for note in dict.fromkeys(notes)
                       if note != 'pattern_or_negation_not_a_target']
         self.jobs, self.cancellations, self.due = {}, {}, {}
-        self.workers = ThreadPoolExecutor(max_workers=4)
+        # Reserve interactive capacity even if several background polls stall.
+        self.workers = ThreadPoolExecutor(max_workers=3)
+        self.foreground = ThreadPoolExecutor(max_workers=2)
+        self.route_job, self.route, self.route_error = None, None, ''
+        self.overview, self.compare_hid = [], None
         self.latency, self.requested = latency, []
         self.probe_job, self.probe_due = None, 0
         self.probe_cancel = Event()
@@ -53,9 +57,12 @@ class Dashboard:
 
     def close(self):
         self.probe_cancel.set()
+        if self.route_job:
+            self.route_job[0].set()
         for event in self.cancellations.values():
             event.set()
         self.workers.shutdown(wait=True, cancel_futures=True)
+        self.foreground.shutdown(wait=True, cancel_futures=True)
         for link in self.links.values():
             link.close()
 
@@ -131,6 +138,14 @@ class Dashboard:
     def refresh(self, force=False):
         now = time.monotonic()
         changed = self.refresh_latency(now)
+        if self.route_job and self.route_job[1].done():
+            _, job = self.route_job
+            self.route_job = None
+            try:
+                self.route = job.result()
+            except (ValueError, OSError) as error:
+                self.route_error = str(error)
+            changed = True
         for hid, future in list(self.resource_jobs.items()):
             if future.done():
                 del self.resource_jobs[hid]
@@ -160,7 +175,8 @@ class Dashboard:
                 continue
             if (force and active) or now >= self.due.get(hid, 0) + (0 if active else 25):
                 self.cancellations[hid] = Event()
-                self.jobs[hid] = self.workers.submit(self.links[hid].refresh, self.cancellations[hid])
+                pool = self.foreground if active else self.workers
+                self.jobs[hid] = pool.submit(self.links[hid].refresh, self.cancellations[hid])
         return changed
 
     def hosts(self):
@@ -222,9 +238,20 @@ class Dashboard:
         self.pending = request
         return True
 
+    def inspect_route(self):
+        from ssh_route import preview
+        if self.route_job:
+            self.route_job[0].set()
+        self.route, self.route_error = None, ''
+        cancel = Event()
+        self.route_job = cancel, self.foreground.submit(preview, self.links[self.selected[0]].host, cancel)
+        self.panel, self.scroll = 'details', 0
+
     def open_resources(self, force=False):
-        hid = self.selected[0]
         self.panel, self.scroll = 'resources', 0
+        return self.request_resources(self.selected[0], force)
+
+    def request_resources(self, hid, force, *, background=False):
         cached = self.snapshots.get(hid)
         if hid in self.resource_jobs or (not force and cached and time.monotonic() - cached[0] < 60):
             return False
@@ -233,7 +260,38 @@ class Dashboard:
             return self.start('inspect', self.selected)
         self.cancel_reads(hid)
         self.cancellations[hid] = Event()
-        self.resource_jobs[hid] = self.workers.submit(self.links[hid].resources, self.cancellations[hid])
+        pool = self.workers if background else self.foreground
+        self.resource_jobs[hid] = pool.submit(self.links[hid].resources, self.cancellations[hid])
+        return False
+
+    def compare(self, force=False):
+        self.overview = [row.key[0] for row in server_rows(self.links, self.preferences.pinned, '')
+                         if row.key[0] in self.trees]
+        if not self.overview:
+            self.message = tr('Connect to a server to compare resources.', '请先连接服务器，再比较资源。')
+            self.panel = None
+            return
+        current = self.compare_hid if self.panel == 'overview' else self.selected[0]
+        self.compare_hid = current if current in self.overview else self.overview[0]
+        self.panel, self.scroll = 'overview', 0
+        for hid in self.overview:
+            self.request_resources(hid, force, background=hid != self.compare_hid)
+
+    def compare_key(self, name, steps):
+        if name in steps or name in ('KEY_HOME', 'KEY_END'):
+            index = self.overview.index(self.compare_hid)
+            size = len(self.overview)
+            delta = steps.get(name, -size if name == 'KEY_HOME' else size)
+            self.compare_hid = self.overview[min(size - 1, max(0, index + delta))]
+        elif name == 'r':
+            self.compare(force=True)
+        elif name in ('KEY_ENTER', 'g') and self.compare_hid in self.trees:
+            self.select_server(self.compare_hid)
+            self.select_session(self.compare_hid)
+            if name == 'g':
+                return self.open_resources()
+        elif name in ('G', 'q', 'KEY_ESCAPE', 'KEY_LEFT'):
+            self.panel = None
         return False
 
     def prompt_key(self, name):
@@ -257,10 +315,14 @@ class Dashboard:
         return False
 
     def panel_key(self, name, steps):
+        if self.panel == 'overview':
+            return self.compare_key(name, steps)
         if name in steps:
             self.scroll = min(self.max_scroll, max(0, self.scroll + steps[name]))
         elif name in ('KEY_HOME', 'KEY_END'):
             self.scroll = 0 if name == 'KEY_HOME' else self.max_scroll
+        elif name == 'r' and self.panel == 'details':
+            self.inspect_route()
         elif name == 'r' and self.panel == 'resources':
             return self.open_resources(force=True)
         elif name == 'KEY_ENTER' and self.panel == 'resources' and self.in_sessions:
@@ -348,7 +410,9 @@ class Dashboard:
         if name == 'KEY_ENTER':
             return self.activate()
         if name == 'i':
-            self.panel, self.scroll = 'details', 0
+            self.inspect_route()
+        elif name == 'G':
+            self.compare()
         elif name == 'g':
             return self.open_resources()
         elif name == 'p' and not sid:

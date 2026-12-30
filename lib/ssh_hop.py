@@ -2,6 +2,7 @@
 """A private argv[0] wrapper is inherited by OpenSSH's implicit jump command."""
 import os
 from pathlib import Path
+import re
 import resource
 import sys
 
@@ -39,6 +40,12 @@ def main():
         policy = ['BatchMode=no' if option == 'BatchMode=yes' else option for option in policy] + ['NumberOfPasswordPrompts=1']
     for option in policy: args += ['-o', option]
     forwarded = sys.argv[1:]
+    # OpenSSH ends its implicit -W command with the next alias. Record
+    # only a literal diagnostic label inside this private temporary root.
+    if (depth and '-W' in forwarded
+            and re.fullmatch(r'[a-zA-Z0-9_.:@\[\]-]{1,255}', forwarded[-1])):
+        with log.with_suffix('.alias').open('x') as stream:
+            stream.write(forwarded[-1])
     if depth and os.environ.get('PIMUX_SSH_JUMP_CONFIG'):
         config = Path(os.environ['PIMUX_SSH_JUMP_CONFIG'])
         if config.parent != directory or config.is_symlink() or not config.is_file():

@@ -519,3 +519,147 @@ def test_dashboard_cached_resources_keep_exact_pane_and_do_not_show_zero_for_unk
         assert view.on_key('KEY_ENTER') and view.pending[1] == key
     finally:
         view.close()
+
+
+def test_connected_overview_skips_closed_servers_keeps_results_separate(tmp_path, monkeypatch):
+    view = picker(tmp_path)
+    calls = []
+
+    def read(hid, cancel):
+        calls.append(hid)
+        caps = snapshot(entry(tmp_path, hid))['capabilities']
+        caps['gpu']['data'] = [dict(index=0, name='x', memory_total_mib=80000, memory_used_mib=None),
+                               dict(index=1, name='y', memory_total_mib=8192, memory_used_mib=2048)]
+        if hid == 'beta':
+            caps['gpu']['data'] = []
+        return caps
+
+    for hid, link in view.links.items():
+        monkeypatch.setattr(link, 'resources', lambda cancel, key=hid: read(key, cancel))
+    try:
+        assert not view.on_key('G')
+        for job in view.resource_jobs.values():
+            job.result(timeout=3)
+        assert view.refresh()
+        assert sorted(calls) == ['alpha', 'beta']
+        text = display_picker(view)
+        assert '#1  6.0 GiB' in text and 'gamma' not in text
+        assert '—' in next(line for line in text.splitlines() if 'beta' in line)
+        view.on_key('KEY_DOWN')
+        view.on_key('KEY_ENTER')
+        assert view.selected == ('beta', '$0', '', '') and not view.panel
+        view.on_key('G')
+        assert not view.resource_jobs and len(calls) == 2
+        view.on_key('q')
+        assert view.selected == ('beta', '$0', '', '')
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize('peer, state', [
+    ({'Active': True, 'CurAddr': 'internal:1', 'Relay': 'sea'}, 'direct'),
+    ({'Active': True, 'PeerRelay': 'private:123:vni:2', 'Relay': 'sea'}, 'peer_relay'),
+    ({'Active': True, 'Relay': 'sea'}, 'derp'),
+    ({'Active': False, 'Relay': 'sea'}, 'idle'),
+    ({'Active': False, 'Online': False, 'Relay': 'sea'}, 'offline'),
+    ({'Relay': 'sea'}, 'unknown'),
+    ({'Active': True, 'Relay': 123}, 'unknown'),
+])
+def test_tailscale_state_is_scoped_to_one_active_peer(peer, state):
+    from ssh_route import tail_peer
+    target = dict(peer, TailscaleIPs=['100.64.0.8', 'fd7a:115c:a1e0::a'], DNSName='node.example.ts.net.')
+    status = {'BackendState': 'Running', 'Peer': {'key': target}}
+    for name in ('100.64.0.8', 'node.example.ts.net', 'NODE', 'fd7a:115c:a1e0:0:0:0:0:a'):
+        assert tail_peer(status, name) == state
+    assert tail_peer(status, 'other') == 'unmatched'
+    status['Peer']['other'] = {'DNSName': 'node.different.ts.net.'}
+    assert tail_peer(status, 'node') == 'ambiguous'
+    assert tail_peer({'BackendState': 'Stopped'}, 'node') == 'stopped'
+    assert tail_peer([], 'node') == 'unavailable'
+
+
+def test_route_preview_resolves_jump_chain_without_login_or_tunnel(tmp_path, monkeypatch, capsys):
+    import ssh_route
+    from ssh_discovery import profile
+    from workspaces_ui import Dashboard
+    cfg = tmp_path / 'lab config'
+    marker = tmp_path / 'unwanted-command'
+    cfg.write_text(f'''Host gpu
+    User remote
+    HostName gpu.internal
+    ProxyJump student@edge:2200,gate
+    RemoteForward 6001 127.0.0.1:8000
+    LocalForward 7001 127.0.0.1:9000
+    DynamicForward 5001
+    LocalCommand touch {marker}
+    PermitLocalCommand yes
+    IdentityFile ~/.ssh/private-key
+Host edge
+    HostName edge.example.test
+Host gate
+    User scientist
+    HostName gate.internal
+    Port 2222
+''')
+    requested = []
+    monkeypatch.setattr(ssh_route, 'tailscale_status', lambda name, cancel: requested.append(name) or 'direct')
+    original = hosts.exchange
+
+    async def local_only(args, *rest, **kwargs):
+        assert args[:2] == ['/usr/bin/ssh', '-G']
+        assert 'CanonicalizeHostname=no' in args and 'PermitLocalCommand=no' in args
+        return await original(args, *rest, **kwargs)
+
+    monkeypatch.setattr(hosts, 'exchange', local_only)
+    assert hosts.main(['--ssh-config', str(cfg), 'route', 'gpu', '--json']) == 0
+    response = capsys.readouterr().out
+    data = json.loads(response)
+    assert requested == ['edge.example.test'] and not marker.exists()
+    assert [hop['alias'] for hop in data['route']] == ['edge', 'gate', 'gpu']
+    assert data['route'][0]['user'] == 'student' and data['route'][0]['port'] == 2200
+    assert data['route'][1]['user'] == 'scientist' and data['route'][1]['port'] == 2222
+    assert data['forwards'] == {'localforward': 1, 'remoteforward': 1, 'dynamicforward': 1}
+    assert '127.0.0.1' not in response and 'private-key' not in response and str(cfg) not in response
+
+    view = Dashboard([profile('gpu', cfg)], [])
+    try:
+        assert not view.on_key('i')
+        view.route_job[1].result(timeout=5)
+        assert view.refresh()
+        body = display_picker(view)
+        assert 'Jump 1' in body and 'Jump 2' in body and 'Tailscale · first hop' in body
+        assert 'forwards off' in body
+        assert not view.trees and not view.jobs and not view.probe_job
+        view.on_key('KEY_ESCAPE')
+        assert not view.panel
+    finally:
+        view.close()
+
+
+def test_route_nested_jump_and_invalid_configuration_fail_closed(tmp_path, monkeypatch):
+    import ssh_route
+    from ssh_discovery import profile
+    path = tmp_path / 'config'
+    path.write_text('Host gpu\n  ProxyJump inner\nHost inner\n  ProxyJump edge\nHost edge\n  HostName edge.example.test\n')
+    host = profile('gpu', path)
+    hops, _ = ssh_route.ssh_path(host)
+    assert [hop['alias'] for hop in hops] == ['edge', 'inner', 'gpu']
+    path.write_text('Host gpu\n ProxyJump inner\nHost inner\n ProxyJump gpu\n')
+    with pytest.raises(ValueError, match='loop'):
+        ssh_route.ssh_path(host)
+    path.write_text('Host gpu\n Match exec "exit 0"\n')
+    monkeypatch.setattr(ssh_route, 'settings', lambda *a, **k: pytest.fail('uninspected settings'))
+    with pytest.raises(ValueError, match='execution directives'):
+        ssh_route.ssh_path(host)
+    assert ssh_route.parse_jump('ssh://user@[fd7a:115c:a1e0::a]:2233') == ('fd7a:115c:a1e0::a', 'user', 2233)
+
+
+def test_jump_diagnostics_never_copy_private_logs(tmp_path):
+    from ssh_route import ssh_failure
+    (tmp_path / 'hop-0.log').write_text('Connection closed by UNKNOWN port 65535\n')
+    (tmp_path / 'hop-1.log').write_text('unrelated detail\n')
+    (tmp_path / 'hop-2.log').write_text('sensitive content\nHost key verification failed.\n')
+    (tmp_path / 'hop-2.alias').write_text('edge')
+    assert ssh_failure(tmp_path) == ('host_key_error', 'Jump 1 (edge) · SSH host key verification failed')
+    (tmp_path / 'hop-2.alias').write_text('\x1b[2J')
+    assert ssh_failure(tmp_path) == ('host_key_error', 'Jump 1 · SSH host key verification failed')

@@ -125,7 +125,8 @@ def help_lines():
             ('Enter', tr('Connect or return to the last selected session', '连接或回到上次选择的会话')),
             ('p', tr('Pin this server locally', '在本机置顶服务器')),
             ('t', tr('Measure TCP time on request. Jump hosts are skipped.', '按需测量 TCP 延迟。经跳板机的连接会跳过。')),
-            ('i', tr('Server and selection details', '服务器与当前目标详情')),
+            ('i', tr('SSH hops, Tailscale and configured forwards', '查看 SSH 跳板、Tailscale 与端口转发配置')),
+            ('G', tr('Compare memory on connected servers only', '比较已连接服务器的可用内存与显存')),
             ('d', tr('Disconnect SSH and keep remote programs running', '断开 SSH，保留远端程序')),
             ('Tab', tr('Close remote links and return to local work', '断开远程连接，转到本机工作区')),
         ]),
@@ -166,6 +167,40 @@ def selection_detail(view, hid):
     return ''
 
 
+def route_lines(view):
+    from ssh_route import endpoint
+    lines = [Text(tr('Configured SSH path · local preview', 'SSH 配置路径 · 本机预览'), style=ACCENT)]
+    if view.route_job:
+        return lines + [Text(tr('Reading local configuration…', '正在读取本机配置…'))]
+    if view.route_error:
+        return lines + [Text(safe_text(view.route_error), style=WARN)]
+    if not view.route:
+        return lines
+    path = view.route['route']
+    for n, hop in enumerate(path):
+        label = tr('Target', '目标') if n == len(path) - 1 else tr(f'Jump {n + 1}', f'跳板 {n + 1}')
+        lines.append(Text(f'  {label}   ', style=MUTED_STYLE).append(endpoint(hop)))
+    states = {
+        'direct': tr('direct', '直连'), 'peer_relay': tr('peer relay', '节点中继'),
+        'derp': tr('DERP relay', 'DERP 中继'), 'offline': tr('peer offline', '节点离线'),
+        'idle': tr('idle · no active path', '空闲 · 当前无活跃链路'),
+        'stopped': tr('local client not running', '本机客户端未运行'),
+        'not_installed': tr('CLI not on PATH', 'PATH 中没有 tailscale 命令'),
+        'ambiguous': tr('name is ambiguous', '名称有歧义'),
+        'unmatched': tr('no matching peer', '未匹配到节点'),
+    }
+    state = view.route['tailscale']
+    label = states.get(state, tr('status unavailable', '状态不可用'))
+    lines.append(Text(tr('Tailscale · first hop   ', 'Tailscale · 首跳   '), style=ACCENT).append(label))
+    if any(view.route['forwards'].values()):
+        labels = [tr('Local', '本地'), tr('Remote', '远程'), tr('Dynamic', '动态')]
+        counts = '   '.join(f'{name} {count}' for name, count in zip(labels, view.route['forwards'].values()) if count)
+        lines += [Text(tr('Configured forwards   ', '已配置的端口转发   ') + counts, style=WARN),
+                  Text(tr('PiMux leaves forwards off. Keep required tunnels open separately.',
+                          'PiMux 不会启动这些转发。请单独保持所需的隧道连接。'))]
+    return lines
+
+
 def detail_lines(view, hid):
     host = view.links[hid].host
     lines = [Text(location(host)), Text('ID  ' + hid + '  ·  socket  ' + host['socket'])]
@@ -175,6 +210,7 @@ def detail_lines(view, hid):
             lines += [Text(tr('Connected as ', '登录账户 ') + safe_text(identity[1]) + f'  ·  UID {identity[2]}', style=SUCCESS)]
         if view.in_sessions:
             lines += [Text(''), Text(selection_detail(view, hid))]
+    lines += [Text(''), *route_lines(view)]
     if hid in view.latencies:
         minutes = max(0, int((time.time() - view.latencies[hid][2]) / 60))
         age = tr('just now', '刚刚') if not minutes else f'{minutes} ' + tr('min ago', '分钟前')
@@ -217,7 +253,8 @@ def resource_lines(view, hid, width):
         return lines
     stamp, caps = view.snapshots[hid]
     age = max(0, int(time.monotonic() - stamp))
-    lines.append(Text(tr(f'Snapshot · {age}s ago', f'资源快照 · {age} 秒前'), style=MUTED_STYLE))
+    clock = time.strftime('%H:%M:%S', time.localtime(time.time() - age))
+    lines.append(Text(tr('Snapshot · ', '资源快照 · ') + clock, style=MUTED_STYLE))
     metrics = caps['resources']['data']
     if metrics:
         total = metrics['memory_total_kib'] / 1048576
@@ -274,6 +311,8 @@ def footer(view, width):
             if connected:
                 pairs.extend([('n', tr('new', '新建')), ('d', tr('disconnect', '断开'))])
             pairs.append(('t', tr('latency', '延迟')))
+        if len(view.trees) > 1:
+            pairs.append(('G', tr('compare', '对比')))
         pairs.append(('i', tr('details', '详情')))
         if view.search_origin:
             pairs.append(('Esc', tr('clear', '还原')))
@@ -316,6 +355,7 @@ def panel(view, width, height):
         title += '   /   ' + safe_text(view.links[hid].host['name'])
         if view.panel == 'details':
             lines = detail_lines(view, hid)
+            pairs.insert(0, ('r', tr('refresh', '刷新')))
         else:
             lines = resource_lines(view, hid, width)
             pairs.insert(0, ('r', tr('refresh', '刷新')))
@@ -340,6 +380,8 @@ def window(rows, key, offset, page):
 def render_dashboard(view, width, height):
     width, height = max(1, width), max(1, height)
     view.hits = []
+    if view.panel == 'overview':
+        return overview(view, width, height)
     if view.panel:
         return panel(view, width, height)
     hosts = view.hosts()
@@ -422,3 +464,48 @@ def render_dashboard(view, width, height):
                     line.append_text(fit(info[n], right))
             body.append(line)
     return screen(Group(*body), footer(view, width), width, height, message=feedback(view, width))
+
+
+def free_memory(caps):
+    """Memory headroom is a snapshot, never a reservation or a scheduling signal."""
+    metrics = caps['resources']['data']
+    ram = f"{metrics['memory_available_kib'] / 1048576:.1f} GiB" if metrics else '—'
+    free = []
+    for card in caps['gpu']['data'] or []:
+        total, used = card['memory_total_mib'], card['memory_used_mib']
+        if total is not None and used is not None and 0 <= used <= total:
+            free.append((total - used, card['index']))
+    gpu = '—'
+    if free:
+        amount, index = max(free)
+        gpu = f'#{index}  {amount / 1024:.1f} GiB'
+    return ram, gpu
+
+
+def overview(view, width, height):
+    title = Text(tr('Connected servers', '已连接服务器'), style=TITLE_STYLE)
+    title.append('   ' + tr('Available memory · most free GPU memory per host', '可用内存 · 单卡最大空闲显存'), style=MUTED_STYLE)
+    body = [fit(title, width), Text('')]
+    view.page = max(1, height - 5)
+    hosts = view.overview
+    index = hosts.index(view.compare_hid)
+    view.scroll = max(0, index - view.page + 1, min(view.scroll, index, len(hosts) - view.page))
+    for hid in hosts[view.scroll:view.scroll + view.page]:
+        chosen = hid == view.compare_hid
+        name = Text(('▌ ' if chosen else '  ') + safe_text(view.links[hid].host['name']), style=FOCUS if chosen else '')
+        if hid not in view.trees:
+            detail = Text(tr('Disconnected', '已断开'), style=WARN)
+        elif hid in view.resource_jobs:
+            detail = Text(tr('Reading…', '正在读取…'), style=MUTED_STYLE)
+        elif hid in view.resource_errors or hid not in view.snapshots:
+            detail = Text(tr('Unavailable · g for details', '不可用 · g 查看详情'), style=WARN)
+        else:
+            ram, gpu = free_memory(view.snapshots[hid][1])
+            detail = Text(f'RAM  {ram:>10}    GPU  {gpu:>15}', style=SUCCESS)
+            if width < 58:
+                detail = Text('GPU  ' + gpu, style=SUCCESS)
+        body.append(pair(name, detail, width))
+    note = tr('Snapshots cached for 60s · — means unavailable', '快照缓存 60 秒 · — 表示数据不可用')
+    keys = [('Enter', tr('sessions', '会话')), ('g', tr('details', '详情')),
+            ('r', tr('refresh', '刷新')), ('Esc', tr('back', '返回'))]
+    return screen(Group(*body), hints(keys, width), width, height, message=fit(Text(note, style=MUTED_STYLE), width))

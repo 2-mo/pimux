@@ -98,12 +98,10 @@ class Workspace:
                                         stderr=subprocess.DEVNULL, env=env, start_new_session=True)
         while not os.path.exists(self.socket):
             if self.process.poll() is not None:
-                log = self.root / 'hop-0.log'
-                detail = log.read_bytes()[-4096:].lower() if log.exists() else b''
-                if b'permission denied' in detail:
-                    raise ValueError('SSH authentication denied')
-                if b'host key verification failed' in detail or b'host identification has changed' in detail:
-                    raise ValueError('SSH host key verification failed')
+                from ssh_route import ssh_failure
+                failure = ssh_failure(self.root)
+                if failure:
+                    raise ValueError(failure[1])
                 raise ValueError('SSH connection failed')
             if time.monotonic() >= end:
                 raise TimeoutError('SSH connection timed out')

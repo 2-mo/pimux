@@ -291,6 +291,8 @@ async def fetch_host(host, public_fingerprint=None, tty=None, *, resources_only=
         with connection(host, tty=tty if choice else None,
                         key_only=access_identity.identity(choice['key']) if choice else None) as (argv,env,root):
             status, out, err = await exchange(argv, payload, 120 if tty and choice else host['timeout'], env=env)
+            from ssh_route import ssh_failure
+            failure = ssh_failure(root) if status else None
             diagnostics = []
             for index in range(8):
                 path = root / ('hop-' + str(index) + '.log')
@@ -303,7 +305,9 @@ async def fetch_host(host, public_fingerprint=None, tty=None, *, resources_only=
             selected_authenticated = not choice or (target_log.exists() and accepted_public_key(root,choice['key']['fingerprint']))
         if status:
             message = failure_details.lower()
-            if b'host key verification failed' in message or b'remote host identification has changed' in message:
+            if failure and failure[1].startswith('Jump '):
+                result.update(status=failure[0], reason=failure[1])
+            elif b'host key verification failed' in message or b'remote host identification has changed' in message:
                 result.update(status='host_key_error', reason='SSH host key verification failed')
             elif b'permission denied' in message:
                 reason = ('Selected key could not authenticate. An encrypted key requires an interactive terminal or an already-unlocked agent identity; PiMux does not add agent keys or fall back to other target identities.'
@@ -399,6 +403,9 @@ def main(argv=None):
     add.add_argument('--timeout', type=float, default=10)
     manager = sub.add_parser('manage', help='Open the interactive multi-server tmux manager')
     manager.add_argument('--latency', action='store_true', help='Time visible direct TCP endpoints on request. No SSH login.')
+    route = sub.add_parser('route', help='Preview ProxyJump and local Tailscale state without connecting')
+    route.add_argument('host_id')
+    route.add_argument('--json', action='store_true')
     sub.add_parser('list', help='List configured hosts without connecting')
     discovery = sub.add_parser('discover', help='Read VS Code/OpenSSH aliases without executing commands or connecting')
     discovery.add_argument('--settings', type=Path, action='append', help='Explicit VS Code settings/profile path')
@@ -435,6 +442,13 @@ def main(argv=None):
             print('Added ' + host['host_id'] + '; no connection made.')
             return 0
         rows = read_config(args.config)
+        if args.command == 'route':
+            from ssh_discovery import resolve_alias
+            from ssh_route import preview, report
+            host = next((item for item in rows if item['host_id'] == args.host_id), None)
+            info = preview(host or resolve_alias(args.host_id, args.ssh_config))
+            print(json.dumps(info, ensure_ascii=True) if args.json else report(info))
+            return 0
         if args.command == 'manage':
             from workspaces_ui import manage
             return manage(rows, args.ssh_config, latency=args.latency)
