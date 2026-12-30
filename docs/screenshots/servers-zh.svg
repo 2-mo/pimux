@@ -8,6 +8,8 @@
 <text x="28" y="82" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">远程服务器</text>
 <text x="158" y="82" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af" font-weight="bold">2/6</text>
 <text x="198" y="82" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ca3af" font-weight="bold">已连接</text>
+<text x="558" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">:</text>
+<text x="578" y="82" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">操作</text>
 <text x="638" y="82" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">Tab</text>
 <text x="678" y="82" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">本机</text>
 <text x="738" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">L</text>

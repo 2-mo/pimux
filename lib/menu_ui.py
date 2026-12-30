@@ -13,9 +13,11 @@ from navigation import actions, entries, row, visible
 
 
 class Menu:
-    def __init__(self, result, *, pinned=False, home=False):
-        self.result = Path(result)
-        self.nodes = entries("home" if home else "menu", pinned=pinned)
+    def __init__(self, result, *, pinned=False, home=False, nodes=None, context=""):
+        self.result = Path(result) if result is not None else None
+        self.context = context
+        self.chosen = None
+        self.nodes = nodes if nodes is not None else entries("home" if home else "menu", pinned=pinned)
         self.expanded = {"workspace"}
         self.selected = "workspace"
         self.offset = 0
@@ -41,7 +43,9 @@ class Menu:
             else:
                 self.expanded.add(node.identity)
             return False
-        self.result.write_text(node.identity + "\n")
+        self.chosen = node
+        if self.result is not None:
+            self.result.write_text(node.identity + "\n")
         return True
 
     def on_key(self, key):
@@ -113,6 +117,8 @@ class Menu:
         if self.searching:
             heading = text(tr("PiMux · Find an action", "PiMux · 查找操作"), TITLE_STYLE)
         heading.append(f"  [{index + 1 if nodes else 0}/{len(nodes)}]", style="#8993a7")
+        if self.context:
+            heading.append("   /   " + self.context, style="#9ca3af")
         heading.no_wrap, heading.overflow = True, "ellipsis"
         body = [heading, input_field(self.query, self.cursor, width) if self.searching else Text("")]
         if not nodes:

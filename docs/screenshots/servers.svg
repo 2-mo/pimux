@@ -9,6 +9,8 @@
 <text x="98" y="82" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">servers</text>
 <text x="198" y="82" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af" font-weight="bold">2/6</text>
 <text x="238" y="82" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ca3af" font-weight="bold">connected</text>
+<text x="548" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">:</text>
+<text x="568" y="82" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">actions</text>
 <text x="658" y="82" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">Tab</text>
 <text x="698" y="82" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">local</text>
 <text x="768" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">L</text>

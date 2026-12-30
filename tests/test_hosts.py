@@ -712,3 +712,60 @@ def test_narrow_picker_shows_connection_count_and_distinguishes_pane_programs(tm
             assert view.selected == ('alpha', '$1', '@4', '%4')
     finally:
         view.close()
+
+
+def test_server_actions_are_contextual_bilingual_and_keep_the_selected_target(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    view = picker(tmp_path)
+    monkeypatch.setenv('PIMUX_LANGUAGE', 'en')
+    try:
+        assert not view.on_key(':')
+        assert 'Find an action' in display_picker(view)
+        assert not {'split-horizontal', 'attach', 'close'} & {node.identity for node in view.palette.choices()}
+        for key in '切换会话 套接字':
+            assert not view.on_key(key)
+        assert view.palette.selected == 'socket'
+        assert not view.on_key('KEY_ESCAPE') and not view.pending
+        assert view.selected == ('alpha', '', '', '')
+        view.on_key('KEY_ENTER')
+        assert not view.on_key('\x10')
+        for key in '关闭':
+            view.on_key(key)
+        assert not view.on_key('KEY_ENTER')
+        assert view.prompt[0] == 'close' and view.prompt[1] == ('alpha', '$0', '', '')
+        view.on_key('KEY_ESCAPE')
+        assert not view.pending
+        for key in '/logs':
+            view.on_key(key)
+        view.on_key('KEY_TAB')
+        monkeypatch.setenv('PIMUX_LANGUAGE', 'zh')
+        view.on_key(':')
+        for key in 'split left':
+            view.on_key(key)
+        assert '左右分屏' in display_picker(view, 58, 9)
+        view.deliver_tree('alpha', {**view.trees['alpha'], 'instance': ['b' * 36, 999, 10]})
+        assert not view.on_key('KEY_ENTER')
+        assert '已变更' in display_picker(view)
+        assert not view.pending
+        assert not view.on_key(':')
+        for key in 'gpu':
+            view.on_key(key)
+        view.snapshots['alpha'] = time.monotonic(), snapshot(entry(tmp_path))['capabilities']
+        display_picker(view)
+        assert not view.on_key(SimpleNamespace(name='MOUSE_LEFT', mouse_xy=(3, 2)))
+        assert view.panel == 'resources' and not view.pending
+    finally:
+        view.close()
+
+
+def test_action_search_without_servers_cannot_trigger_a_connection(tmp_path):
+    from workspaces_ui import Dashboard
+    view = Dashboard([], [])
+    try:
+        view.on_key(':')
+        assert not {'connect', 'route', 'close', 'gpu'} & {node.identity for node in view.palette.choices()}
+        for key in 'local sessions':
+            view.on_key(key)
+        assert view.on_key('KEY_ENTER') and view.pending[0] == 'local'
+    finally:
+        view.close()

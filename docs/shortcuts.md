@@ -14,6 +14,7 @@ Open with `pimux hosts manage`. Fresh Mac installations start here.
 | `Home` `End` or `PgUp` `PgDn` | Jump to an end or move by a page. |
 | `/` | Filter names, aliases, IDs or configured addresses. During search, `Tab` keeps the match and `Ctrl-U` clears the text. |
 | `Enter` | Connect or return to sessions. On a connected empty host, prompt for a name. |
+| `:` or `Ctrl-P` | Search actions in English or Chinese for the selected host, session or pane. |
 | `p` | Pin or unpin this host on this computer. |
 | `i` / `t` | Preview the configured route / time a direct TCP connection. |
 | `g` / `G` | Check this host / compare connected hosts. |

@@ -36,6 +36,8 @@ def help_blocks(binary, socket):
         [text(tr("Remote servers", "远程服务器"), "bold #63c5f8"),
          text(tr("b opens servers from local sessions. Tab returns. L switches language.",
                  "本机会话列表按 b 打开服务器。Tab 回到本机，L 切换语言。")),
+         text(tr("Use : or Ctrl-P to find actions by name. Tab keeps a search match.",
+                 "按 : 或 Ctrl-P 按名称查找操作。搜索时按 Tab 保留选中项。")),
          text(tr("Enter connects, / finds a session or pane, g shows resources, G compares connected hosts.",
                  "按 Enter 连接，/ 查找会话或分屏，g 看资源，G 对比已连接的服务器。")),
          text(tr("i previews SSH hops and Tailscale. On a connected server row, s switches tmux sockets.",

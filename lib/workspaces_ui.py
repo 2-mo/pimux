@@ -47,6 +47,7 @@ class Dashboard:
         self.query, self.query_cursor = '', 0
         self.host_offset = self.session_offset = 0
         self.panel, self.scroll, self.max_scroll = None, 0, 0
+        self.palette, self.palette_origin = None, None
         self.page, self.hits = 1, []
         self.pending = self.prompt = None
         self.message, self.value, self.cursor = '', '', 0
@@ -361,7 +362,44 @@ class Dashboard:
             return self.start('create', self.selected)
         return False
 
+    def palette_target(self):
+        if not self.selected:
+            return None
+        hid = self.selected[0]
+        tree = self.trees.get(hid)
+        bound = (tree['identity'], tree['instance']) if tree else None
+        return self.selected, self.links[hid].tmux_socket, bound
+
+    def open_actions(self):
+        from menu_ui import Menu
+        from workspace_view import dashboard_actions
+        self.palette_origin = self.palette_target()
+        context = ''
+        if self.selected:
+            hid, sid, _, pane = self.selected
+            context = '  '.join(filter(None, (safe_text(self.links[hid].host['name']), sid, pane)))
+        self.palette = Menu(None, home=True, nodes=dashboard_actions(self), context=context)
+
+    def action_key(self, key):
+        if not self.palette.on_key(key):
+            return False
+        node = self.palette.chosen
+        self.palette = None
+        current, origin = self.palette_target(), self.palette_origin
+        self.palette_origin = None
+        if node is None:
+            return False
+        # Background refresh can remove a target or replace a server with the
+        # same IDs. Never dispatch an action onto the newly highlighted row.
+        if current != origin:
+            self.message = tr('The target changed. Choose an action again.', '目标已变更，请重新选择操作。')
+            return False
+        key = {'Enter': 'KEY_ENTER', 'Tab': 'KEY_TAB', '←': 'KEY_LEFT', '→': 'KEY_RIGHT'}.get(node.key, node.key)
+        return self.on_key(key)
+
     def on_key(self, key):
+        if self.palette:
+            return self.action_key(key)
         name = getattr(key, 'name', None) or key
         steps = {**STEPS, 'KEY_PGUP': -self.page, 'KEY_PGDOWN': self.page}
         self.message = ''
@@ -390,6 +428,9 @@ class Dashboard:
                 return False
             if name == 'KEY_ENTER' and self.rows():
                 self.editing = False
+        elif name in (':', '\x10'):
+            self.open_actions()
+            return False
         elif name == '/':
             if self.search_origin is None:
                 self.search_origin = self.selected, self.host_offset, self.session_offset
@@ -545,6 +586,8 @@ class Dashboard:
             self.message = ''
 
     def render(self, width, height):
+        if self.palette:
+            return self.palette.render(width, height)
         return render_dashboard(self, width, height)
 
 

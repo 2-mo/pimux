@@ -22,7 +22,7 @@ pimux hosts
 pimux hosts manage
 ```
 
-Use `/` to narrow the server list and `Enter` to connect. The last successful host is highlighted at the next launch. `p` toggles a local pin. With no search active, `i` previews the configured path and `?` opens help. The server list alone sends no requests to hosts.
+Use `/` to narrow the server list and `Enter` to connect. The last successful host is highlighted at the next launch. `p` toggles a local pin. With no search active, `i` previews the configured path and `?` opens help. For an action you cannot remember, press `:` or `Ctrl-P`, type `gpu`, `jump` or `跳板` and choose from the available commands. The server list alone sends no requests to hosts.
 
 ## Find a running experiment
 

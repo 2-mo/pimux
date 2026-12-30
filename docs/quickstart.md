@@ -11,6 +11,8 @@ Try this in a fresh terminal. You will leave a harmless clock running, detach an
 3. After connection, press `n`, type `first-run` and press `Enter`. Press `Enter` again to attach. If your existing sessions are missing, return to the server row with `←` and press `s` to check the native tmux socket.
 4. For the next step, use the shell inside that session. The remote machine needs Python and tmux. It does not need a PiMux installation.
 
+Forgot a shortcut? Press `:` or `Ctrl-P` on a host or session to search actions. Try `gpu` or `Tailscale`.
+
 No aliases yet? Follow [Add your first server](hosts.md#add-your-first-server). For a local trial on your Mac, use `pimux local`, press `n` and choose a session name.
 
 ## Start on Linux

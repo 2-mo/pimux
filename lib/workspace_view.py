@@ -120,6 +120,58 @@ def offline(view, hid):
     return lines
 
 
+def dashboard_actions(view):
+    """Only offer actions supported by the current host, session or pane."""
+    from navigation import Entry, GROUPS
+    nodes = list(GROUPS)
+
+    def add(key, identity, en, zh, group='workspace'):
+        nodes.append(Entry(identity, group, key, en, zh))
+
+    if view.selected:
+        hid, sid, _, pane = view.selected
+        connected = hid in view.trees
+        if sid:
+            add('Enter', 'attach', 'Attach to selection', '进入选中会话或分屏')
+            add('/', 'search', 'Find session, program or path', '查找会话、程序或路径')
+        else:
+            if not connected:
+                add('Enter', 'connect', 'Connect with SSH', '连接 SSH 服务器', 'network')
+            elif view.trees[hid]['sessions']:
+                add('Enter', 'sessions', 'Select a session', '切换会话')
+            add('/', 'search', 'Find server or SSH alias', '查找服务器或 SSH 别名', 'network')
+        add('g', 'gpu', 'GPU and memory on this server', '查看此服务器的显存和内存', 'resources')
+        if view.trees:
+            add('G', 'compare', 'Compare GPU memory on connected hosts', '比较已连接服务器的空闲显存', 'resources')
+        add('i', 'route', 'SSH details, ProxyJump and Tailscale', '连接详情、跳板与 Tailscale', 'network')
+        if not sid:
+            if hid in view.preferences.pinned:
+                add('p', 'unpin', 'Unpin server', '取消置顶服务器', 'network')
+            else:
+                add('p', 'pin', 'Pin server', '置顶服务器', 'network')
+            add('t', 'latency', 'Time direct TCP connection', '测量直连 TCP 延迟', 'network')
+            if connected:
+                add('s', 'socket', 'Switch tmux socket', '切换会话套接字')
+                add('d', 'disconnect', 'Disconnect and keep programs', '断开连接，保留程序', 'network')
+        if connected:
+            add('r', 'refresh', 'Refresh sessions', '刷新会话列表')
+            add('n', 'create', 'New session', '新建会话')
+        if pane:
+            add('v', 'split-horizontal', 'Split left / right', '左右分屏')
+            add('-', 'split-vertical', 'Split top / bottom', '上下分屏')
+        elif sid:
+            add('→', 'expand', 'Show panes', '展开分屏')
+            add('x', 'close', 'Close session (confirm)', '关闭会话（需确认）')
+        if sid:
+            add('←', 'back', 'Go back one level', '返回上一级')
+    add('Tab', 'local', 'Local sessions (disconnect SSH)', '回到本机会话（断开 SSH）')
+    if sys.platform == 'darwin':
+        add('o', 'proxy', 'Local proxy settings', '本机代理设置', 'network')
+    add('L', 'language', 'Language / 语言', 'Language / 语言', 'settings')
+    add('?', 'help', 'Keyboard shortcuts', '快捷键帮助', 'settings')
+    return nodes
+
+
 def help_lines():
     groups = [
         (tr('Servers', '服务器'), [
@@ -127,6 +179,7 @@ def help_lines():
             ('/', tr('Search names, SSH aliases, addresses or IDs', '搜索名称、SSH 别名、地址或 ID')),
             ('Tab', tr('Keep a search match without opening it', '搜索时保留选中项，退出输入')),
             ('Enter', tr('Connect or return to the last selected session', '连接或回到上次选择的会话')),
+            (':  Ctrl-P', tr('Find an action in English or Chinese', '用中文或英文查找操作')),
             ('p', tr('Pin this server locally', '在本机置顶服务器')),
             ('t', tr('Measure TCP time on request. Jump hosts are skipped.', '按需测量 TCP 延迟。经跳板机的连接会跳过。')),
             ('i', tr('SSH hops, Tailscale and configured forwards', '查看 SSH 跳板、Tailscale 与端口转发配置')),
@@ -425,12 +478,13 @@ def render_dashboard(view, width, height):
         title.append(f'   {len(view.trees)}/{len(view.links)}', style=MUTED_STYLE)
         if width >= 62:
             title.append(tr(' connected', ' 已连接'), style=MUTED_STYLE)
-    nav = key_hints([('Tab', tr('local', '本机')), ('L', tr('中文', 'English')),
+    nav = key_hints([(':', tr('actions', '操作')), ('Tab', tr('local', '本机')), ('L', tr('中文', 'English')),
                      ('?', tr('keys', '按键')), ('q', tr('back', '返回'))])
     if view.editing:
         nav = key_hints([('Tab', tr('select', '选中')), ('Esc', tr('cancel', '取消'))])
-    elif width < 62:
-        nav = key_hints([('Tab', tr('local', '本机')), ('?', tr('keys', '按键'))])
+    elif width < 84:
+        nav = hints([('Tab', tr('local', '本机')), ('?', tr('keys', '按键')),
+                     (':', tr('actions', '操作')), ('L', tr('中文', 'English'))], width - title.cell_len - 2)
     if title.cell_len + nav.cell_len + 2 > width:
         nav = key_hints([('?', tr('keys', '按键'))]) if not view.editing else Text('')
     body = [pair(title, nav, width)]
