@@ -9,7 +9,7 @@ brew install 2-mo/pimux/pimux-preview
 pimux
 ```
 
-Update with `brew update && brew upgrade 2-mo/pimux/pimux-preview`; remove with `brew uninstall 2-mo/pimux/pimux-preview`. The beta includes the local terminal and inspectors, plus experimental host CLI snapshots. The full multi-server TUI and remote session actions are deferred.
+Update with `brew update && brew upgrade 2-mo/pimux/pimux-preview`; remove with `brew uninstall 2-mo/pimux/pimux-preview`. The current preview opens the server list on a fresh Mac. Use `pimux local` for local tmux, `pimux hosts manage` for remote sessions and `pimux doctor` to verify which revision is active. See [Mac workflows](../../docs/macos.md) and [SSH paths](../../docs/networking.md).
 
 For developer lifecycle tests, `render.py` can generate a formula from an existing local source archive and its SHA-256. Rendering requires Python 3.11+ (the product's source-install minimum remains Python 3.10).
 
