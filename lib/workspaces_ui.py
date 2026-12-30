@@ -227,7 +227,7 @@ class Dashboard:
         if action in {'create', 'close'}:
             hid, sid, _, _ = key
             host = self.links[hid].host
-            self.prompt_label = hid + ' / ' + host['socket']
+            self.prompt_label = hid + ' / ' + self.links[hid].tmux_socket
             if action == 'close':
                 session = next(s for s in tree['sessions'] if s['id'] == sid)
                 self.prompt_label = sid + '  ' + self.prompt_label + '  ·  ' + safe_text(session['name'])
@@ -428,6 +428,8 @@ class Dashboard:
             self.refresh(force=True)
             if hid in self.jobs:
                 self.manual_refresh.add(hid)
+        elif name == 's' and not sid and hid in self.trees:
+            return self.start('socket', self.selected)
         elif name == 'd' and not sid and hid in self.trees:
             return self.start('disconnect', self.selected)
         elif name == 'n' and hid in self.trees:
@@ -473,6 +475,14 @@ class Dashboard:
                 self.resource_errors[hid] = row['reason'] or row['status']
             return
         try:
+            if action == 'socket':
+                self.end_search()
+                self.last_session.pop(hid, None)
+                self.expanded = {key for key in self.expanded if key[0] != hid}
+                self.deliver_tree(hid, link.switch_socket())
+                self.select_session(hid)
+                self.message = tr('Viewing socket ', '当前套接字 ') + link.tmux_socket
+                return
             if action == 'connect':
                 if tty:
                     with console.screen():

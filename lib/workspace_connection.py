@@ -35,10 +35,10 @@ def read_tree(data):
         raise ValueError('Invalid session list')
     seen = set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {'id', 'name', 'panes'}:
+        if not isinstance(row, dict) or set(row) != {'id', 'name', 'panes', 'prefix'}:
             raise ValueError('Invalid session fields')
         sid = row['id']
-        if (not re.fullmatch(r'\$[0-9]+', sid) or sid in seen or not literal(row['name'])
+        if (not literal(row['prefix'], 128) or not re.fullmatch(r'\$[0-9]+', sid) or sid in seen or not literal(row['name'])
                 or not isinstance(row['panes'], list)):
             raise ValueError('Invalid session')
         seen.add(sid)
@@ -59,6 +59,7 @@ def read_tree(data):
 class Workspace:
     def __init__(self, host):
         self.host = host
+        self.tmux_socket = host['socket']
         self.stack = ExitStack()
         self.process = None
         self.identity = None
@@ -114,6 +115,7 @@ class Workspace:
             raise ValueError('The selected SSH identity changed')
 
     def close(self):
+        self.tmux_socket = self.host['socket']
         if self.process is not None:
             self.process.stdin.close()
             try:
@@ -156,15 +158,16 @@ class Workspace:
         """A read-only channel on the already verified master, never a second login."""
         if not self.identity:
             raise ConnectionError('Connect to the workspace first')
-        nonce, payload = snapshot_request(self.host, resources_only=True)
+        selected = dict(self.host, socket=self.tmux_socket)
+        nonce, payload = snapshot_request(selected, resources_only=True)
         out = self._read(self._command(REMOTE_COMMAND), payload, cancel)
-        data = decode_snapshot(out, self.host, nonce)
+        data = decode_snapshot(out, selected, nonce)
         if [data['node_id'], data['account']['name'], data['account']['uid']] != self.identity:
             raise ValueError('Remote machine or login changed')
         return data['capabilities']
 
     def run(self, operation, *, instance=None, target=None, cancel=None, **values):
-        request = dict(operation=operation, socket=self.host['socket'], identity=self.identity,
+        request = dict(operation=operation, socket=self.tmux_socket, identity=self.identity,
                        instance=instance, target=target, **values)
         remote = shlex.join(['python3', '-I', '-S', '-B', '-c', REMOTE.read_text(), json.dumps(request)])
         interactive = operation == 'attach'
@@ -177,6 +180,19 @@ class Workspace:
                 raise ConnectionError('Attachment ended with SSH/tmux status ' + str(code))
             return
         return strict_json(self._read(args, b'', cancel))
+
+    def switch_socket(self):
+        # Keep the saved identity bound to its original immutable inventory.
+        # Changing views never starts a tmux server or a new SSH connection.
+        old = self.tmux_socket
+        default = self.host['socket']
+        alternate = 'pimux' if default == 'default' else 'default'
+        self.tmux_socket = default if old == alternate else alternate
+        try:
+            return self.refresh()
+        except BaseException:
+            self.tmux_socket = old
+            raise
 
     def refresh(self, cancel=None):
         try:

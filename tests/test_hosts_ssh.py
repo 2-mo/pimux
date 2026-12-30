@@ -347,6 +347,9 @@ def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
         assert caps['resources']['data']['memory_total_kib'] > 0
         assert caps['network']['reason'] == caps['sessions']['reason'] == 'not_requested'
         assert b.process is master and master.poll() is None
+        assert b.switch_socket()['instance'] is None and b.tmux_socket == 'default'
+        assert b.switch_socket()['sessions'] == second['sessions']
+        assert b.tmux_socket == b.host['socket'] == 'pimux' and b.process is master
         b.run('create', instance=second['instance'], name='实验 一')
         experiment = next(s for s in b.refresh()['sessions'] if s['name'] == '实验 一')
         wid, pane, *_ = experiment['panes'][0]
@@ -538,3 +541,79 @@ def test_two_connected_servers_do_not_share_or_block_channels(endpoints):
         view.close()
         assert time.monotonic() - start < 4
         assert all(process.poll() is not None for process in processes.values())
+
+
+def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_path):
+    """Two real SSH clients share the same running processes, with independent windows."""
+    import fcntl
+    import select
+    import struct
+    import termios
+    from tests.test_pimux import wait_terminal
+    manifest, _, docker = endpoints
+    host = manifest['hosts'][0]
+    config = tmp_path / 'parallel.json'
+    config.write_text(json.dumps(dict(version=1, hosts=[host])))
+    env = dict(os.environ, TERM='xterm-256color', TMUX_TMPDIR=str(tmp_path))
+    clients = []
+
+    def remote(*args):
+        return docker('exec', manifest['containers']['alpha'], 'runuser', '-u', 'fixture', '--',
+                      'tmux', '-L', 'pimux', *args).strip()
+
+    def wait_for(test):
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            if test():
+                return
+            for _, master, _, output in clients:
+                if select.select([master], [], [], .02)[0]:
+                    output.extend(os.read(master, 65536))
+        pytest.fail(str([out[-850:] for _, _, _, out in clients]))
+
+    def attach(keys, count):
+        master, slave = os.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 110, 0, 0))
+        process = subprocess.Popen([str(ROOT / 'bin/pimux'), 'hosts', '--config', str(config), 'manage'],
+                                   env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+        output = bytearray()
+        clients.append((process, master, slave, output))
+        wait_for(lambda: b'Remote servers' in output)
+        output.clear()
+        os.write(master, b'\r')
+        wait_for(lambda: b'Remote servers' in output and b'shared  $0' in output)
+        output.clear()
+        os.write(master, keys)
+        wait_for(lambda: len(remote('list-clients', '-F', '#{client_name}').splitlines()) == count)
+        return master
+
+    extra = remote('new-window', '-d', '-t', '$0:', '-n', 'parallel-log', '-P', '-F',
+                   '#{window_id}', 'exec sleep 300')
+    try:
+        initial = remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}')
+        first = attach(b'\r', 1)
+        second = attach(b'/parallel-log\r', 2)
+        state = remote('list-clients', '-F', '#{session_name} #{window_name} #{@pimux_origin}').splitlines()
+        assert any(line.strip() == 'shared work' for line in state), state
+        assert any(line.startswith('pimux-ssh-') and line.endswith(' parallel-log $0') for line in state), state
+        os.write(second, b'\x02p')
+        wait_for(lambda: remote('list-clients', '-F', '#{window_name}').splitlines() == ['work', 'work'])
+        os.write(first, b'\x02n')
+        wait_for(lambda: 'shared parallel-log' in remote('list-clients', '-F', '#{session_name} #{window_name}'))
+        assert ' work' in remote('list-clients', '-F', '#{session_name} #{window_name}')
+        assert remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}') == initial
+        for process, master, _, output in reversed(clients):
+            output.clear()
+            os.write(master, b'\x02d')
+            wait_for(lambda: b'Remote servers' in output and b'shared  $0' in output)
+            os.write(master, b'q')
+            assert wait_terminal(process, master) == 0
+        assert remote('list-sessions', '-F', '#{session_name}') == 'shared'
+    finally:
+        for process, master, slave, output in clients:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                wait_terminal(process, master)
+            os.close(master)
+            os.close(slave)
+        remote('kill-window', '-t', extra)

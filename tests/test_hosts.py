@@ -327,7 +327,7 @@ def test_remote_session_tree_is_one_read_and_checks_metadata(monkeypatch):
     from workspace_connection import read_tree
     records = []
     for index in range(50):
-        records.append(f'${index}\t@{index}\t%{index}\t0\t0\t0\t实验 {index}\ttrain\tpython\t/data/set {index}\t0\t1')
+        records.append(f'${index}\t@{index}\t%{index}\t0\t0\t0\t实验 {index}\ttrain\tpython\t/data/set {index}\t0\t1\tC-b')
     calls = []
 
     def fake_tmux(socket, *args):

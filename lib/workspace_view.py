@@ -127,6 +127,7 @@ def help_lines():
             ('t', tr('Measure TCP time on request. Jump hosts are skipped.', '按需测量 TCP 延迟。经跳板机的连接会跳过。')),
             ('i', tr('SSH hops, Tailscale and configured forwards', '查看 SSH 跳板、Tailscale 与端口转发配置')),
             ('G', tr('Compare memory on connected servers only', '比较已连接服务器的可用内存与显存')),
+            ('s', tr('Switch between the configured and native tmux socket', '切换当前配置与原生 tmux 套接字')),
             ('d', tr('Disconnect SSH and keep remote programs running', '断开 SSH，保留远端程序')),
             ('Tab', tr('Close remote links and return to local work', '断开远程连接，转到本机工作区')),
         ]),
@@ -203,7 +204,7 @@ def route_lines(view):
 
 def detail_lines(view, hid):
     host = view.links[hid].host
-    lines = [Text(location(host)), Text('ID  ' + hid + '  ·  socket  ' + host['socket'])]
+    lines = [Text(location(host)), Text('ID  ' + hid + '  ·  socket  ' + view.links[hid].tmux_socket)]
     if hid in view.trees:
         identity = view.trees[hid].get('identity')
         if identity:
@@ -309,7 +310,7 @@ def footer(view, width):
         else:
             pairs.append(('p', tr('pin', '置顶')))
             if connected:
-                pairs.extend([('n', tr('new', '新建')), ('d', tr('disconnect', '断开'))])
+                pairs.extend([('s', tr('socket', '套接字')), ('n', tr('new', '新建')), ('d', tr('disconnect', '断开'))])
             pairs.append(('t', tr('latency', '延迟')))
         if len(view.trees) > 1:
             pairs.append(('G', tr('compare', '对比')))
@@ -335,10 +336,15 @@ def feedback(view, width):
         if hid in view.errors:
             return fit(Text(safe_text(view.errors[hid]), style='red'), width)
         if view.in_sessions:
-            return fit(Text(selection_detail(view, hid), style=MUTED_STYLE), width)
+            session = next((s for s in view.trees[hid]['sessions'] if s['id'] == view.selected[1]), {})
+            prefix = safe_text(session.get('prefix', ''))
+            if prefix.startswith('C-'):
+                prefix = 'Ctrl-' + prefix[2:]
+            note = tr('Detach  ', '离开  ') + prefix + ' d' if prefix and prefix != 'None' else ''
+            return pair(Text(selection_detail(view, hid), style=MUTED_STYLE), Text(note, style=MUTED_STYLE), width)
         if hid in view.trees:
             count = len(view.trees[hid]['sessions'])
-            return fit(Text(f"{count} " + tr('sessions', '个会话') + '  ·  ' + location(view.links[hid].host), style=SUCCESS), width)
+            return fit(Text(view.links[hid].tmux_socket + '  ·  ' + f"{count} " + tr('sessions', '个会话') + '  ·  ' + location(view.links[hid].host), style=SUCCESS), width)
         return fit(Text(location(view.links[hid].host), style=MUTED_STYLE), width)
     return fit(Text(tr('Tab opens local sessions.', '按 Tab 打开本机会话。'), style=MUTED_STYLE), width)
 
@@ -420,7 +426,7 @@ def render_dashboard(view, width, height):
     session_title = Text(safe_text(host['name']) if host else '', style=ACCENT)
     if tree:
         if tree.get('identity'):
-            session_title.append('   ' + safe_text(tree['identity'][1]) + ' · ' + host['socket'], style=MUTED_STYLE)
+            session_title.append('   ' + safe_text(tree['identity'][1]) + ' · ' + view.links[hid].tmux_socket, style=MUTED_STYLE)
         session_title.append(f"   {len(tree['sessions'])} " + tr('sessions', '会话'), style=SUCCESS)
         if hid in view.manual_refresh:
             session_title.append('  …', style=MUTED_STYLE)
@@ -439,7 +445,7 @@ def render_dashboard(view, width, height):
         if not tree:
             info = offline(view, hid)
         elif not tree['sessions']:
-            info = [Text(tr('No sessions on this socket. Press n to create one.', '此套接字暂无会话。按 n 新建。'), style=MUTED_STYLE)]
+            info = [Text(tr('No sessions. Use s to switch sockets or n to create.', '暂无会话。按 s 切换套接字，或按 n 新建。'), style=MUTED_STYLE)]
         elif not sessions:
             info = [Text(tr('No match. Esc restores the list.', '没有匹配的会话。按 Esc 还原。'))]
         else:
