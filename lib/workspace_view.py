@@ -129,6 +129,7 @@ def help_lines():
             ('G', tr('Compare memory on connected servers only', '比较已连接服务器的可用内存与显存')),
             ('s', tr('Switch between the configured and native tmux socket', '切换当前配置与原生 tmux 套接字')),
             ('d', tr('Disconnect SSH and keep remote programs running', '断开 SSH，保留远端程序')),
+            ('L', tr('Switch to 简体中文', '切换至 English')),
             ('Tab', tr('Close remote links and return to local work', '断开远程连接，转到本机工作区')),
         ]),
         (tr('Sessions and panes', '会话与分屏'), [
@@ -408,7 +409,8 @@ def render_dashboard(view, width, height):
     title = Text(tr('Remote servers', '远程服务器'), style=TITLE_STYLE)
     if view.links:
         title.append(f'   {len(view.trees)}/{len(view.links)} ' + tr('connected', '已连接'), style=MUTED_STYLE)
-    nav = key_hints([('Tab', tr('local', '本机')), ('?', tr('keys', '按键')), ('q', tr('back', '返回'))])
+    nav = key_hints([('Tab', tr('local', '本机')), ('L', tr('中文', 'English')),
+                     ('?', tr('keys', '按键')), ('q', tr('back', '返回'))])
     if width < 62:
         nav = key_hints([('Tab', tr('local', '本机')), ('?', tr('keys', '按键'))])
     body = [pair(title, nav, width)]

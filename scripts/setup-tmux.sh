@@ -67,6 +67,16 @@ install_command_path() {
     done
 }
 
+check_destination() {
+    local target=$1
+    if [[ ! -L $target ]]; then
+        [[ -e $target ]] || return 0
+        if [[ -f $target ]] && grep -Fq '# pimux-managed:' "$target"; then return 0; fi
+    fi
+    printf 'Refusing to replace an unrelated file or symlink: %s\n' "$target" >&2
+    return 1
+}
+
 # Replace managed assets and add only the standard user command directory to PATH.
 install_files() (
     local target_home=$1 source_dir=$2 config_dir file
@@ -76,14 +86,36 @@ install_files() (
     exec 9>"$config_dir/install.lock"
     pimux_lock 9
     PIMUX_MANIFEST="$config_dir/installed.cksum"
+    local channel=${PIMUX_INSTALL_CHANNEL:-source} revision=''
+    case $channel in main|source|release) ;; *) printf 'Unknown install channel.\n' >&2; return 1 ;; esac
+    local -a modules=(
+        tmux_compat.bash
+        runtime.bash host_runtime.py hosts.py host_snapshot.py workspace_connection.py remote_workspace.py
+        workspaces_ui.py server_list.py host_latency.py workspace_view.py ssh_route.py ssh_discovery.py
+        ssh_hop.py access_preview.py access_setup.py access_agent.py access_identity.py access_transport.py
+        ssh_askpass.py ui.bash manager.bash manager_ui.py session_index.py navigation.py
+        menu_ui.py layout_ui.py gpu.bash gpu.py gpu_ui.py theme.py
+        inspect_ui.py macos.py ports.py disk.py network.py window_details.py
+        utility_ui.py environment.py environment_ui.py environment.bash proxy_ui.py proxy_status.py
+        proxy.bash command_status.bash shell.bash bashrc
+    )
+    # Check every destination before replacing any helper or the launcher.
+    check_destination "$target_home/.local/bin/pimux" || return
+    for file in "${modules[@]}" tmux.conf starship.toml uninstall.sh shell.conf install-source; do
+        check_destination "$config_dir/$file" || return
+    done
+    for file in "${modules[@]}"; do
+        [[ -f $source_dir/lib/$file ]] || { printf 'Missing runtime file %s\n' "$file" >&2; return 1; }
+    done
+    if [[ -e $source_dir/.git ]] && command -v git >/dev/null; then
+        revision=$(git -C "$source_dir" rev-parse --short=12 HEAD 2>/dev/null) || revision=''
+    fi
+    [[ ! -L $PIMUX_MANIFEST && ! -L $PIMUX_MANIFEST.new ]] || { printf 'Refusing a symlink install manifest.\n' >&2; return 1; }
     : > "$PIMUX_MANIFEST.new"
-    # The new launcher sources this module immediately; install it first.
-    install_asset "$source_dir/lib/tmux_compat.bash" "$config_dir/tmux_compat.bash" 644
-    install_asset "$source_dir/bin/pimux" "$target_home/.local/bin/pimux" 755
     install_asset "$source_dir/config/tmux.conf" "$config_dir/tmux.conf" 644
     install_asset "$source_dir/config/starship.toml" "$config_dir/starship.toml" 644
     install_asset "$source_dir/scripts/uninstall.sh" "$config_dir/uninstall.sh" 644
-    for file in runtime.bash host_runtime.py hosts.py host_snapshot.py workspace_connection.py remote_workspace.py workspaces_ui.py server_list.py host_latency.py workspace_view.py ssh_route.py ssh_discovery.py ssh_hop.py access_preview.py access_setup.py access_agent.py access_identity.py access_transport.py ssh_askpass.py ui.bash manager.bash manager_ui.py session_index.py navigation.py menu_ui.py layout_ui.py gpu.bash gpu.py gpu_ui.py theme.py inspect_ui.py macos.py ports.py disk.py network.py window_details.py utility_ui.py environment.py environment_ui.py environment.bash proxy_ui.py proxy_status.py proxy.bash command_status.bash shell.bash bashrc; do
+    for file in "${modules[@]}"; do
         install_asset "$source_dir/lib/$file" "$config_dir/$file" 644
     done
     local shell_config
@@ -91,9 +123,12 @@ install_files() (
     trap 'rm -f -- "$shell_config"' EXIT
     printf '# pimux-managed: Bash runtime\n%s\n' "$PIMUX_BASH" > "$shell_config"
     install_asset "$shell_config" "$config_dir/shell.conf" 600
+    printf '# pimux-managed: install source\n%s\n%s\n' "$channel" "$revision" > "$shell_config"
+    install_asset "$shell_config" "$config_dir/install-source" 600
+    install_asset "$source_dir/bin/pimux" "$target_home/.local/bin/pimux" 755
     # A partial run keeps the old manifest, so its unrecorded files stay backed up.
     mv -- "$PIMUX_MANIFEST.new" "$PIMUX_MANIFEST"
-    install_command_path "$target_home"
+    if [[ ${PIMUX_SKIP_PATH:-0} != 1 ]]; then install_command_path "$target_home"; fi
 )
 
 install_gpu_runtime() (
@@ -372,9 +407,15 @@ main() {
     printf '\nPiMux %s is ready. Open your terminal workspace:\n  pimux\n' "$PIMUX_VERSION"
     case ":$PATH:" in
         *":$HOME/.local/bin:"*) ;;
-        *) printf 'For this terminal, run: export PATH="$HOME/.local/bin:$PATH"\nNew Bash and Zsh terminals are configured automatically.\n' ;;
+        *) printf 'For this terminal, run  export PATH="$HOME/.local/bin:$PATH"\n'
+           if [[ ${PIMUX_SKIP_PATH:-0} != 1 ]]; then printf 'New Bash and Zsh terminals are configured automatically.\n'; fi ;;
     esac
-    printf 'Theme and available prompt integrations are enabled. GPU telemetry depends on NVIDIA tooling; Apple GPU metrics are not supported.\n'
+    if [[ $OSTYPE == darwin* ]]; then
+        printf 'Open servers with pimux hosts manage. Press Tab for local sessions.\n'
+    else
+        printf 'Use pimux -n NAME to start a session. Press Ctrl-a, then d to leave it running.\n'
+    fi
+    printf 'Choose a language with pimux language zh or pimux language en. Run pimux doctor for diagnostics.\n'
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

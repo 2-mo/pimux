@@ -143,7 +143,8 @@ def test_install_exposes_short_command_and_preserves_user_settings(tmp_path):
     assert os.access(home / '.local/bin/pimux', os.X_OK)
     config = home / '.config/pimux'
     assert (config / 'macos.py').read_bytes() == (SOURCE / 'lib/macos.py').read_bytes()
-    for module in ('theme.py', 'hosts.py', 'host_snapshot.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py', 'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
+    for module in ('theme.py', 'hosts.py', 'host_snapshot.py', 'session_index.py', 'ssh_route.py',
+                   'server_list.py', 'workspace_view.py', 'host_latency.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py', 'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
         assert (config / module).read_bytes() == (SOURCE / 'lib' / module).read_bytes()
     theme = config / 'tmux.conf'
     theme.write_text('# pimux-managed: previous theme\n')
@@ -1450,7 +1451,13 @@ exit "$UPDATE_DOWNLOAD_STATUS"
     log = tmp_path / 'download-path'
     env = dict(os.environ, PATH=f'{tmp_path}:{os.environ["PATH"]}',
                UPDATE_DOWNLOAD_LOG=str(log), UPDATE_DOWNLOAD_STATUS=str(download_status))
-    result = subprocess.run([str(SOURCE / 'bin/pimux'), 'update'], env=env,
+    # Only release installations should run the Linux release updater.
+    home = tmp_path / 'release-home'
+    home.mkdir()
+    assert install(home).returncode == 0
+    env['HOME'] = str(home)
+    (home / '.config/pimux/install-source').write_text('# pimux-managed: install source\nrelease\n\n')
+    result = subprocess.run([str(home / '.local/bin/pimux'), 'update'], env=env,
                             capture_output=True, text=True)
     if sys.platform == 'darwin':
         assert result.returncode == 2
@@ -2780,3 +2787,122 @@ def test_quick_actions_use_keyboard_without_waiting_for_terminal_probes(server, 
     os.write(master, b"q")
     assert wait_terminal(process, master) == 0
     assert tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}") == before
+
+
+def test_home_preference_language_and_local_return_without_nested_managers(server, preview_terminals):
+    env, tmux = server
+    env.pop("PIMUX_HOME_VIEW")
+    start, wait_for = preview_terminals
+    launcher = str(SOURCE / 'bin/pimux')
+
+    def run(*args, status=0):
+        result = subprocess.run([launcher, *args], env=env, text=True, capture_output=True, timeout=5)
+        assert result.returncode == status, result.stderr
+        return result.stdout.strip()
+
+    before = tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}")
+    assert run('home') == 'auto'
+    assert run('home', 'servers') == 'servers'
+    run('home', 'unexpected', status=2)
+    assert run('home') == 'servers'
+    assert run('language', 'en') == 'en'
+    run('language', 'wrong', status=2)
+    assert run('language') == 'en'
+    process, master, _, output = start([launcher], env)
+    wait_for(lambda: b'Remote servers' in output and b'No hosts.' in output)
+    output.clear()
+    os.write(master, b'L')
+    wait_for(lambda: '远程服务器'.encode() in output and '暂无服务器'.encode() in output)
+    assert run('language') == 'zh'
+    output.clear()
+    os.write(master, b'\t')
+    wait_for(lambda: '会话管理'.encode() in output)
+    for _ in range(2):
+        output.clear()
+        os.write(master, b'b')
+        wait_for(lambda: '远程服务器'.encode() in output and '暂无服务器'.encode() in output)
+        output.clear()
+        os.write(master, b'\t')
+        wait_for(lambda: '会话管理'.encode() in output)
+    os.write(master, b'q')
+    assert wait_terminal(process, master) == 0
+    assert tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}") == before
+    assert run('home', 'local') == 'local'
+    assert run('home', 'auto') == 'auto'
+    diagnostic = json.loads(run('doctor', '--json'))
+    assert diagnostic['ready'] and diagnostic['language'] == 'zh'
+    assert diagnostic['channel'] == 'checkout'
+    assert diagnostic['home'] == ('servers' if sys.platform == 'darwin' else 'local')
+    assert not any(s in str(diagnostic) for s in (env['HOME'], env['TMUX_TMPDIR'], 'seed'))
+
+
+def test_source_upgrades_do_not_silently_install_a_release_and_respect_path_opt_out(tmp_path, monkeypatch):
+    home = tmp_path / 'source'
+    home.mkdir()
+    monkeypatch.setenv('PIMUX_SKIP_PATH', '1')
+    assert install(home).returncode == 0
+    assert not (home / '.bashrc').exists() and not (home / '.zprofile').exists()
+    launcher = home / '.local/bin/pimux'
+    before = launcher.read_bytes()
+    curl = tmp_path / 'curl'
+    curl.write_text('#!/bin/sh\nexit 78\n')
+    curl.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), PATH=f'{tmp_path}:{os.environ["PATH"]}')
+    for binary in (launcher, SOURCE / 'bin/pimux'):
+        result = subprocess.run([str(binary), 'update'], env=env, text=True, capture_output=True)
+        assert result.returncode == 2 and 'setup-tmux.sh' in result.stderr
+        assert launcher.read_bytes() == before
+    launcher.write_text('#!/bin/bash\n# pimux-managed: previous launcher\n')
+    old = launcher.read_bytes()
+    conflict = home / '.config/pimux/workspace_view.py'
+    conflict.write_text('unrelated local module\n')
+    assert install(home).returncode != 0
+    assert conflict.read_text() == 'unrelated local module\n'
+    assert launcher.read_bytes() == old
+
+
+def test_main_updater_preserves_install_source(tmp_path, monkeypatch):
+    home = tmp_path / 'main'
+    home.mkdir()
+    monkeypatch.setenv('PIMUX_INSTALL_CHANNEL', 'main')
+    assert install(home).returncode == 0
+    curl = tmp_path / 'curl'
+    curl.write_text('''#!/usr/bin/env bash
+while (( $# )); do
+    if [[ $1 == https://* ]]; then printf '%s\\n' "$1"; fi
+    if [[ $1 == -o ]]; then destination=$2; break; fi
+    shift
+done
+cat > "$destination" <<'END'
+echo "installer $PIMUX_NO_OPEN $*"
+END
+''')
+    curl.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), PATH=f'{tmp_path}:{os.environ["PATH"]}')
+    result = subprocess.run([str(home / '.local/bin/pimux'), 'update'], env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    if sys.platform == 'darwin':
+        assert result.stdout.splitlines() == ['https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh', 'installer 1 ']
+    else:
+        assert result.stdout.splitlines() == ['https://raw.githubusercontent.com/2-mo/pimux/main/install.sh', 'installer 1 --main']
+
+
+def test_doctor_clipboard_payload_matches_the_visible_sample(server):
+    import base64
+    env, _ = server
+    master, slave = os.openpty()
+    try:
+        proc = subprocess.Popen([str(SOURCE / 'bin/pimux'), 'doctor', '--clipboard'], env=env,
+                                stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+        output = bytearray()
+        assert wait_terminal(proc, master, output=output) == 0
+        while select.select([master], [], [], .01)[0]:
+            data = os.read(master, 4096)
+            if not data:
+                break  # EOF remains readable on Darwin PTYs.
+            output.extend(data)
+        payload = re.search(rb'\x1b]52;c;([^\x07]+)\x07', output)
+        assert payload and base64.b64decode(payload[1]) == b'pimux clipboard test'
+    finally:
+        os.close(master)
+        os.close(slave)

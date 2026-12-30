@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 import sqlite3
+import subprocess
 import sys
 from threading import Event
 import time
@@ -385,6 +386,17 @@ class Dashboard:
             if self.search_origin is None:
                 self.search_origin = self.selected, self.host_offset, self.session_offset
             self.editing = True
+            return False
+        elif name == 'L':
+            launcher = os.environ.get('PIMUX_LAUNCHER')
+            if launcher:
+                language = tr('zh', 'en')
+                try:
+                    subprocess.run([launcher, 'language', language], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=True)
+                    os.environ['PIMUX_LANGUAGE'] = language
+                except (OSError, subprocess.SubprocessError):
+                    self.message = tr('Cannot save language. Use pimux language zh.', '语言未能保存，请用 pimux language en。')
             return False
         elif name == '?':
             self.panel, self.scroll = 'help', 0

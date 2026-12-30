@@ -1,5 +1,8 @@
 # pimux-managed: English / Simplified Chinese UI and language preference.
 declare -A PIMUX_EN=(
+    ['安装来源']='Installation'
+    ['首页']='Home'
+    ['语言']='Language'
     ['环境']='Env'
     ['代理']='Proxy'
     ['显卡']='GPU'
@@ -133,6 +136,32 @@ declare -A PIMUX_EN=(
     ['已重置当前分屏的鼠标与屏幕模式。']='Mouse and screen modes reset for this pane.'
     ['当前分屏不在 shell 提示符，未重置。']='This pane is not at a shell prompt; nothing was reset.'
 )
+home_mode() {
+    local value=auto file=${PIMUX_HOME_FILE:-$HOME/.config/pimux/home}
+    if [[ -f $file ]]; then IFS= read -r value < "$file" || true; fi
+    case $value in local|servers) printf '%s\n' "$value" ;; *) printf 'auto\n' ;; esac
+}
+
+home_view() {
+    local view=${PIMUX_HOME_VIEW:-}
+    [[ -n $view ]] || view=$(home_mode)
+    case $view in
+        local|servers) printf '%s\n' "$view" ;;
+        *) if [[ $OSTYPE == darwin* ]]; then printf 'servers\n'; else printf 'local\n'; fi ;;
+    esac
+}
+
+save_home() (
+    local value=$1 file=${PIMUX_HOME_FILE:-$HOME/.config/pimux/home} temporary
+    case $value in auto|servers|local) ;; *) printf 'pimux home [auto|servers|local]\n' >&2; return 2 ;; esac
+    mkdir -p -- "$(dirname -- "$file")"
+    exec 9>"${file}.lock"
+    pimux_lock 9
+    temporary=$(mktemp "${file}.new.XXXXXX")
+    printf '%s\n' "$value" > "$temporary"
+    mv -- "$temporary" "$file"
+)
+
 load_language() {
     PIMUX_LANGUAGE=en
     local value=''

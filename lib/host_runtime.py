@@ -80,8 +80,37 @@ def timed_command(seconds, command):
             signal.signal(sig, handler)
 
 
+def diagnostics(values):
+    """An allowlist for issue reports, without reading SSH data or user settings."""
+    import importlib.util
+    import json
+    import re
+    import shutil
+    version, channel, revision, home, language, bash, binary, supported, terminfo, runtime = values
+    tmux = None
+    if binary:
+        try:
+            output = subprocess.run([binary, "-V"], capture_output=True, text=True, timeout=2)
+            match = re.fullmatch(r"tmux ([a-zA-Z0-9._+-]+)", output.stdout.strip())
+            if match:
+                tmux = match.group(1)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    ui = (runtime == "true" and sys.version_info >= (3, 10)
+          and all(importlib.util.find_spec(name) for name in ("blessed", "rich")))
+    ready = ui and supported == "true" and terminfo == "true"
+    print(json.dumps(dict(version=1, pimux=version, channel=channel, revision=revision or None,
+                         platform=sys.platform, bash=bash, python=".".join(map(str, sys.version_info[:3])),
+                         tmux=tmux, tmux_supported=supported == "true", terminfo=terminfo == "true",
+                         home=home, language=language, ui=ui, ssh=Path("/usr/bin/ssh").is_file(),
+                         tailscale=bool(shutil.which("tailscale")), ready=ready)))
+    return 0 if ready else 1
+
+
 def main(args):
     action, *values = args
+    if action == "diagnostics" and len(values) == 10:
+        return diagnostics(values)
     if action == "realpath" and len(values) == 1:
         print(os.path.realpath(values[0]))
     elif action == "signature" and len(values) == 1:
