@@ -696,3 +696,19 @@ def test_picker_tab_keeps_a_filtered_pane_for_resource_review(tmp_path):
         assert view.selected == selected
     finally:
         view.close()
+
+
+@pytest.mark.parametrize('lang', ['en', 'zh'])
+def test_narrow_picker_shows_connection_count_and_distinguishes_pane_programs(tmp_path, monkeypatch, lang):
+    monkeypatch.setenv('PIMUX_LANGUAGE', lang)
+    view = picker(tmp_path)
+    try:
+        for key in ('KEY_ENTER', 'KEY_DOWN', 'KEY_RIGHT', 'KEY_DOWN', 'KEY_DOWN'):
+            view.on_key(key)
+        for width in (43, 62, 83, 84, 105):
+            rendered = display_picker(view, width, 16)
+            assert '2/3' in rendered.splitlines()[0] and '…' not in rendered.splitlines()[0]
+            assert 'python' in rendered and 'tail' in rendered
+            assert view.selected == ('alpha', '$1', '@4', '%4')
+    finally:
+        view.close()

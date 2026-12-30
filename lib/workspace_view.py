@@ -71,9 +71,12 @@ def host_line(view, row, width):
 def session_line(view, row, width):
     focused = row.key == view.selected
     label = Text(('▌ ' if focused else '  ') + row.title, style=FOCUS if focused else '')
-    if width >= 45 and row.detail:
-        detail = fit(Text(row.detail, style='' if focused else MUTED_STYLE), width // 3)
-        label = pair(label, detail, width)
+    if width >= 34 and row.detail:
+        room = max(7, min(width // 3, width - label.cell_len - 2))
+        detail = Text(row.detail, style='' if focused else MUTED_STYLE)
+        if detail.cell_len > room:
+            detail = Text(row.detail.partition('  ·  ')[0], style=detail.style)
+        label = pair(label, fit(detail, room), width)
     return fit(label, width, pad=focused)
 
 
@@ -419,13 +422,17 @@ def render_dashboard(view, width, height):
 
     title = Text(tr('Remote servers', '远程服务器'), style=TITLE_STYLE)
     if view.links:
-        title.append(f'   {len(view.trees)}/{len(view.links)} ' + tr('connected', '已连接'), style=MUTED_STYLE)
+        title.append(f'   {len(view.trees)}/{len(view.links)}', style=MUTED_STYLE)
+        if width >= 62:
+            title.append(tr(' connected', ' 已连接'), style=MUTED_STYLE)
     nav = key_hints([('Tab', tr('local', '本机')), ('L', tr('中文', 'English')),
                      ('?', tr('keys', '按键')), ('q', tr('back', '返回'))])
     if view.editing:
         nav = key_hints([('Tab', tr('select', '选中')), ('Esc', tr('cancel', '取消'))])
     elif width < 62:
         nav = key_hints([('Tab', tr('local', '本机')), ('?', tr('keys', '按键'))])
+    if title.cell_len + nav.cell_len + 2 > width:
+        nav = key_hints([('?', tr('keys', '按键'))]) if not view.editing else Text('')
     body = [pair(title, nav, width)]
     if view.search_origin is not None:
         label = tr('/ Sessions  ', '/ 会话  ') if view.in_sessions else tr('/ Servers  ', '/ 服务器  ')
