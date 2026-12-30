@@ -74,6 +74,34 @@ def install(home, function="install_files"):
     )
 
 
+def test_installer_reports_a_shadowing_entry_without_touching_it(tmp_path):
+    personal = tmp_path / ".local/bin"
+    earlier = tmp_path / "other"
+    alias = tmp_path / "link"
+    for directory in (personal, earlier, alias):
+        directory.mkdir(parents=True)
+    for directory in (personal, earlier):
+        launcher = directory / "pimux"
+        launcher.write_text('#!/bin/sh\necho executed > "$HOME/marker"\n')
+        launcher.chmod(0o755)
+    (alias / "pimux").symlink_to(personal / "pimux")
+
+    def hint(*directories):
+        return subprocess.run(
+            ["bash", "-c", 'source "$1"; installer_command_hint "$PIMUX_INSTALL_PATH"',
+             "test", str(SOURCE / "scripts/setup-tmux.sh")],
+            env=dict(os.environ, HOME=str(tmp_path), PIMUX_INSTALL_PATH=os.pathsep.join(map(str, directories))),
+            text=True, capture_output=True, check=True,
+        ).stdout
+
+    warning = hint(earlier, personal)
+    assert str(earlier / "pimux") in warning and "type -a pimux" in warning
+    assert 'export PATH="$HOME/.local/bin:$PATH"' in warning
+    assert hint(personal, earlier) == hint(alias) == ""
+    assert "export PATH=" in hint(tmp_path)
+    assert not (tmp_path / "marker").exists()
+
+
 @pytest.mark.parametrize("tmux_present", [False, True])
 def test_installer_checks_external_tmux_before_installing_dependencies(tmp_path, tmux_present):
     tools = tmp_path / "bin"

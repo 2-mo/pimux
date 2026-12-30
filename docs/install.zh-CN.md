@@ -17,6 +17,8 @@
 
 ## macOS
 
+已安装 `pimux-preview` 时，直接[升级 Homebrew 配方](macos.zh-CN.md#homebrew-预览版)，避免在同一台电脑上重复安装。
+
 建议使用搭载 Apple 芯片、运行 macOS 15 或更高版本的 Mac。准备好 Git 和 [Homebrew](https://brew.sh/)，在终端、iTerm2 等应用里用自己的账号运行。命令会把引导脚本保存到当前目录。如果这里已有 `install-pimux.sh`，请换到空目录。也可以先阅读下载的脚本，再执行第二行。
 
 ```sh
@@ -51,6 +53,8 @@ pimux
 ```
 
 首次启动，Mac 打开服务器列表，Linux 打开本机会话管理器。用 `pimux home servers` 或 `pimux home local` 固定首页，`pimux home auto` 恢复平台默认值。只改本次启动可运行 `PIMUX_HOME_VIEW=local pimux`。在 PiMux 工作区内执行 `pimux` 则打开当前工作区的管理器。
+
+升级后遇到“未知命令”时，用 `type -a pimux` 检查顺序，排在最前面的命令会生效。如果用脚本安装，比较 `"$HOME/.local/bin/pimux" doctor` 和 `pimux doctor` 的结果。如果不同，在 shell 启动文件中把选定的安装目录放到 PATH 前面。脚本会提示其他同名程序的位置，并保留已有文件。
 
 ## 文件与终端设置
 

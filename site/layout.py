@@ -209,8 +209,10 @@ def demo(t):
 
 
 def installer(t):
-    mac = t("Apple silicon, macOS 15+ with Git and Homebrew. Opens the server picker after installation.",
-            "适用于 Apple 芯片、macOS 15 及以上版本。需安装 Git 和 Homebrew，完成后打开服务器列表。")
+    brew = t.link("macos") + t("#homebrew-preview", "#homebrew-预览版")
+    mac = t("Apple silicon, macOS 15+ with Git and Homebrew. ",
+            "适用于 Apple 芯片、macOS 15 及以上版本。需安装 Git 和 Homebrew。")
+    mac += f'<a href="{brew}">{t("Upgrade an existing Homebrew install", "升级已有的 Homebrew 预览版")}</a>'
     linux = t("Use a regular account with Git, curl and Bash. Ubuntu 24.04 is the reference environment.",
               "用普通账号运行，需要 Git、curl 和 Bash。主要验证环境是 Ubuntu 24.04。")
     tabs, panels = [], []

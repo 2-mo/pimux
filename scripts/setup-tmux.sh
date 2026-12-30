@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the complete personal terminal into the current user's home.
 set -euo pipefail
+# The bootstrap and tmux selection can prepend their own runtime directories.
+PIMUX_INSTALL_PATH=${PIMUX_INSTALL_PATH:-$PATH}
 PIMUX_SOURCE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source "$PIMUX_SOURCE_DIR/lib/runtime.bash"
 pimux_bootstrap "${BASH_SOURCE[0]}" "$@" || { return 1 2>/dev/null || exit 1; }
@@ -386,6 +388,19 @@ reload_compatible_runtime() (
     fi
 )
 
+installer_command_hint() (
+    local PATH=$1 active
+    active=$(type -P pimux || true)
+    if [[ -n $active ]]; then
+        [[ $active -ef "$HOME/.local/bin/pimux" ]] && return 0
+        printf 'Another pimux takes precedence on PATH (%q).\n' "$active"
+        printf 'Use type -a pimux to see all copies. Check this installation with "$HOME/.local/bin/pimux" doctor.\n'
+    elif [[ ${PIMUX_SKIP_PATH:-0} != 1 ]]; then
+        printf 'Open a new Bash or Zsh terminal to use the updated PATH.\n'
+    fi
+    printf 'For this terminal, run  export PATH="$HOME/.local/bin:$PATH"\n'
+)
+
 main() {
     if [[ $# != 0 ]]; then
         printf 'Usage: bash scripts/setup-tmux.sh\nInstalls the personal terminal and theme. Linux installs Starship; macOS reuses an existing prompt.\n'
@@ -404,12 +419,9 @@ main() {
         (umask 077; set -C; printf '%s\npimux\n%s\n' "${PIMUX_COMMAND[0]}" "${PIMUX_COMMAND[0]}" > "$HOME/.config/pimux/runtime.conf")
     fi
     reload_compatible_runtime
-    printf '\nPiMux %s is ready. Open your terminal workspace:\n  pimux\n' "$PIMUX_VERSION"
-    case ":$PATH:" in
-        *":$HOME/.local/bin:"*) ;;
-        *) printf 'For this terminal, run  export PATH="$HOME/.local/bin:$PATH"\n'
-           if [[ ${PIMUX_SKIP_PATH:-0} != 1 ]]; then printf 'New Bash and Zsh terminals are configured automatically.\n'; fi ;;
-    esac
+    printf '\nPiMux %s is installed in ~/.local/bin.\n' "$PIMUX_VERSION"
+    installer_command_hint "$PIMUX_INSTALL_PATH"
+    printf 'Run pimux to open your terminal workspace.\n'
     if [[ $OSTYPE == darwin* ]]; then
         printf 'Open servers with pimux hosts manage. Press Tab for local sessions.\n'
     else

@@ -12,6 +12,8 @@
 
 ### macOS
 
+已用 Homebrew 安装 `pimux-preview` 时，直接运行 `brew update && brew upgrade 2-mo/pimux/pimux-preview` 更新。如果仍然打开旧版，用 `type -a pimux` 查看命令顺序。
+
 建议使用 Apple 芯片、macOS 15 或更高版本，先安装 Git 和 [Homebrew](https://brew.sh/)。在交互终端里安装完成后，会直接打开服务器列表。
 
 ```sh

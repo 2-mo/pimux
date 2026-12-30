@@ -17,6 +17,8 @@ New features ship on main first. A release may have different commands, even if 
 
 ## macOS
 
+Already have `pimux-preview`? [Upgrade the formula](macos.md#homebrew-preview) to keep a single installation.
+
 Use an Apple silicon Mac running macOS 15 or later with Git and [Homebrew](https://brew.sh/). Run as yourself in Terminal, iTerm2 or another terminal. These commands save the bootstrap script in the current directory. Use a fresh directory if a file called `install-pimux.sh` already exists. You can review the script before running the second command.
 
 ```sh
@@ -51,6 +53,8 @@ pimux
 ```
 
 A fresh Mac opens the server list. Linux opens the local session manager. Run `pimux home servers` or `pimux home local` to choose explicitly. `pimux home auto` restores platform defaults. `PIMUX_HOME_VIEW=local pimux` overrides the choice for one launch. Inside an existing PiMux workspace, the manager stays in that workspace.
+
+If you see an unknown command after upgrading, run `type -a pimux`. The first entry wins. For a script installation, compare `"$HOME/.local/bin/pimux" doctor` with `pimux doctor`. If they differ, put the chosen directory first on PATH in your shell startup file. The script warns about a conflicting executable and leaves the other copy in place.
 
 ## Files and shell changes
 

@@ -28,6 +28,7 @@ fi
     printf 'Installing PiMux from commit %s\n' "$(git -C "$stage/pimux" rev-parse --short HEAD)"
     "$brew" install bash tmux ncurses python@3.14 uv
     prefix=$("$brew" --prefix)
+    export PIMUX_INSTALL_PATH=$PATH
     export PATH="$prefix/opt/python@3.14/libexec/bin:$prefix/opt/ncurses/bin:$prefix/bin:$PATH"
     export PIMUX_BASH="$prefix/opt/bash/bin/bash"
     PIMUX_INSTALL_CHANNEL=main "$PIMUX_BASH" "$stage/pimux/scripts/setup-tmux.sh"

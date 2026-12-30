@@ -34,6 +34,8 @@ pimux
 
 已安装过的用户先运行 `brew update`，再运行 `brew upgrade 2-mo/pimux/pimux-preview`。较早的 beta.2 配方只提供远程快照，升级后请用 `command -v pimux` 和 `pimux doctor` 核对。卸载用 `brew uninstall 2-mo/pimux/pimux-preview`。另见[打包与升级说明](../packaging/homebrew/README.md)。
 
+如果依旧打开旧版，运行 `type -a pimux`，再比较 `"$(brew --prefix 2-mo/pimux/pimux-preview)/bin/pimux" doctor` 和 `pimux doctor`。先把希望使用的版本放到 PATH 前面，核对后再决定是否删除其他版本。
+
 ## 使用已有运行环境
 
 从审阅过的源码安装时，请准备 Bash 5.1+、tmux 3.2+、Python 3.10+、curl、系统 OpenSSH、ssh-keygen、infocmp 和 `tmux-256color` 终端描述。把 `PIMUX_BASH` 设为新版 Bash 的绝对路径，把 tmux 加到 PATH，在源码目录执行 `bash scripts/setup-tmux.sh`。安装脚本可以在本机用户目录下载 uv。它会把 Bash 路径保存在 `~/.config/pimux/shell.conf`，保留已有的运行环境设置。系统的 Bash 3.2 可以启动引导脚本。

@@ -12,6 +12,8 @@ The examples below install **current main**. The [Linux stable release](https://
 
 ### macOS
 
+Already using `pimux-preview`? Run `brew update && brew upgrade 2-mo/pimux/pimux-preview` to stay on Homebrew. Check `type -a pimux` if an older command still opens.
+
 Use an Apple silicon Mac with macOS 15+, Git and [Homebrew](https://brew.sh/). The installer opens the server picker in an interactive terminal.
 
 ```sh

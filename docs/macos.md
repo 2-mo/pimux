@@ -34,6 +34,8 @@ pimux
 
 Already installed? Run `brew update` and `brew upgrade 2-mo/pimux/pimux-preview`. Old beta.2 revisions only offered remote snapshots. Check `command -v pimux` and `pimux doctor` after upgrading. Use `brew uninstall 2-mo/pimux/pimux-preview` for removal. See [package lifecycle](../packaging/homebrew/README.md).
 
+If an older launcher still opens, run `type -a pimux`. Compare `"$(brew --prefix 2-mo/pimux/pimux-preview)/bin/pimux" doctor` with `pimux doctor`. Put the preferred installation first on PATH before changing or removing either copy.
+
 ## Bring your own runtime
 
 To install from a reviewed checkout, provide Bash 5.1+, tmux 3.2+, Python 3.10+, curl, system OpenSSH, ssh-keygen, infocmp and `tmux-256color` terminfo. Set `PIMUX_BASH` to the absolute path of modern Bash, put tmux on PATH and run `bash scripts/setup-tmux.sh`. The setup script can fetch uv locally. It records Bash in `~/.config/pimux/shell.conf` and preserves existing runtime selections. The system Bash 3.2 can start the bootstrap.
