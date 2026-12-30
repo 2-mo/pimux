@@ -472,6 +472,36 @@ def test_manager_protocol_carries_pane_state(monkeypatch, capsys, tmp_path):
     assert control.getvalue().splitlines() == ["2 1 0 false 55 2", "$2|||", "$2|@3||0"]
 
 
+@pytest.mark.parametrize("width", [40, 64, 80, 90, 110, 160])
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_manager_search_keeps_wide_labels_in_one_clickable_row(monkeypatch, width, language):
+    from rich.cells import cell_len
+
+    monkeypatch.setenv("PIMUX_LANGUAGE", language)
+    monkeypatch.setenv("PIMUX_THEME", "dark")
+    sidebar = 24 if width >= 80 else 0
+    entries = [
+        manager_ui.Entry(name, "1:train", "[python]", "/data/实验/runs", "", False, False,
+                         selected, "%3", "1", state)
+        for name, selected, state in [("训练" * 30, True, "1:7::0"), ("work", False, "0:::0")]
+    ]
+    body = manager_ui.render(entries, [("workspace", True), ("manager", False)], width=width,
+                             height=14, selected=0, count=2, query="python", searching=True,
+                             sidebar_width=sidebar)
+    console = Console(width=width)
+    lines = console.render_lines(body, console.options, pad=False)
+    rows = ["".join(segment.text for segment in line) for line in lines]
+    assert rows[1].endswith(" [1/2]")
+    assert [i for i, row in enumerate(rows) if "[python]" in row] == [3, 4]
+    assert cell_len(rows[3].split("[python]")[0]) == cell_len(rows[4].split("[python]")[0])
+    left = sidebar + 2 if sidebar else 0
+    assert cell_len(rows[3].split("▌")[0]) == left and "…" in rows[3]
+    assert all(cell_len(row) <= width for row in rows)
+    if width - left >= 64:
+        assert ("退出 7" if language == "zh" else "exit 7") in rows[3]
+        assert all(row.rstrip().endswith("/runs") for row in rows[3:5])
+
+
 @pytest.mark.parametrize("url", ["", "host:99999", "ftp://host:1234", "http://host:0", "http://host/path", "http://host?x=y", "http://bad host:80"])
 def test_proxy_editor_rejects_invalid_addresses(url):
     with pytest.raises(ValueError):

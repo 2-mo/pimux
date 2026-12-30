@@ -10,7 +10,6 @@ import time
 
 from rich.console import Group
 from rich.cells import cell_len
-from rich.table import Column, Table
 from rich.text import Text
 
 from gpu_ui import ScreenPainter, TITLE_STYLE, console, input_field, key_hints, screen, tr
@@ -84,6 +83,17 @@ def state_label(entry, now=None):
     return Text("")
 
 
+def columns(*cells, gap=0):
+    """Join fixed-width cells directly. Each label belongs to this frame."""
+    line = Text(no_wrap=True, overflow="ellipsis")
+    for index, (label, width) in enumerate(cells):
+        if gap and index:
+            line.append(" " * gap)
+        label.truncate(max(1, width), overflow="ellipsis", pad=True)
+        line.append_text(label)
+    return line
+
+
 def entry_row(entry, width, *, searching=False, state_column=False):
     row = text("▌" if entry.selected else " ", CYAN)
     if not entry.name:
@@ -107,22 +117,19 @@ def entry_row(entry, width, *, searching=False, state_column=False):
     row.no_wrap, row.overflow = True, "ellipsis"
     program_width = 16 if width >= 64 else min(12, max(7, width // 4))
     name_width = max(1, min(44, width * 2 // 5)) if width >= 64 else max(1, width - program_width - 2)
-    columns = [Column(width=name_width, no_wrap=True, overflow="ellipsis"),
-               Column(width=program_width, no_wrap=True, overflow="ellipsis")]
-    cells = [row, text(entry.program, GREEN if entry.program not in {"[]", "[bash]", "[zsh]", "[sh]"} else MUTED)]
+    program = text(entry.program, GREEN if entry.program not in {"[]", "[bash]", "[zsh]", "[sh]"} else MUTED)
+    cells = [(row, name_width), (program, program_width)]
     if width >= 64:
-        # Rows share the state column whenever any visible row needs it.
-        state_width = 11 if state_column else 0
+        # Reserve the same columns on every visible row to keep paths aligned.
         if state_column:
-            columns.append(Column(width=state_width, no_wrap=True, overflow="ellipsis"))
-            cells.append(state_label(entry))
-        columns.append(Column(ratio=1, no_wrap=True, overflow="ellipsis"))
-        cells.append(text(path_label(entry.path, max(1, width - name_width - program_width - state_width
-                                                     - 4 - 2 * state_column)),
-                          "#b0bacb" if entry.selected else MUTED))
-    table = Table.grid(*columns, padding=(0, 2), expand=True)
-    table.add_row(*cells, style=SELECTED if entry.selected else "")
-    return table
+            cells.append((state_label(entry), 11))
+        path_width = max(1, width - sum(size + 2 for _, size in cells))
+        path = text(path_label(entry.path, path_width), "#b0bacb" if entry.selected else MUTED)
+        cells.append((path, path_width))
+    line = columns(*cells, gap=2)
+    if entry.selected:
+        line.stylize(SELECTED)
+    return line
 
 
 def render(entries, navigation, *, width, height, selected, count, query="", searching=False, error="",
@@ -131,7 +138,7 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     heading.append(" · ", style=MUTED)
     heading.append(tr("Session manager", "会话管理"), style=TEXT)
     heading.no_wrap, heading.overflow = True, "ellipsis"
-    position = text(f"[{selected + 1 if count else 0}/{count}] ", MUTED)
+    position = text(f" [{selected + 1 if count else 0}/{count}]", MUTED)
     search_width = max(1, width - position.cell_len)
     search = text(" / ", "color(215)")
     if searching:
@@ -141,8 +148,7 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     else:
         search.append(tr("Search by project, program or path", "按项目、程序或目录搜索分屏"), style=MUTED)
     search.no_wrap, search.overflow = True, "ellipsis"
-    search_bar = Table.grid(Column(width=search_width), Column(width=position.cell_len, justify="right"), expand=True)
-    search_bar.add_row(search, position)
+    search_bar = columns((search, search_width), (position, position.cell_len))
     main_width = width - sidebar_width - 2 if sidebar_width else width
     menu_heading = text(" " + tr("Menu", "菜单"), "bold " + (CYAN if nav_focused else PURPLE))
     menu_heading.append(" · Tab", style=MUTED)
@@ -173,12 +179,12 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
                                        [(" n", tr("new session", "新建会话")), ("Enter", tr("confirm", "确认"))])])
     body = [heading, search_bar]
     if sidebar_width:
-        grid = Table.grid(Column(width=sidebar_width), Column(width=2), Column(width=main_width), padding=0)
-        grid.add_row(menu_heading, text("│ ", MUTED), sessions_heading)
+        body.append(columns((menu_heading, sidebar_width), (text("│ ", MUTED), 2),
+                            (sessions_heading, main_width)))
         for index in range(max(len(tree), len(session_rows))):
-            grid.add_row(tree[index] if index < len(tree) else Text(""), text("│ ", "#424b5c"),
-                         session_rows[index] if index < len(session_rows) else Text(""))
-        body.append(grid)
+            left = tree[index] if index < len(tree) else Text()
+            right = session_rows[index] if index < len(session_rows) else Text()
+            body.append(columns((left, sidebar_width), (text("│ ", "#424b5c"), 2), (right, main_width)))
     elif nav_focused:
         body.extend([menu_heading, *tree])
     else:
