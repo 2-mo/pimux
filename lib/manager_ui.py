@@ -3,6 +3,8 @@
 
 from dataclasses import dataclass, replace
 import os
+from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -13,6 +15,7 @@ from rich.text import Text
 
 from gpu_ui import TITLE_STYLE, console, input_field, key_hints, screen, tr
 from inspect_ui import text
+from session_index import snapshot
 from navigation import entries as navigation_entries, row as navigation_row
 
 TEXT = "#d8dce4"
@@ -217,31 +220,87 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
     return screen(Group(*body), key_hints(hints), width, height, message=message)
 
 
-def main():
-    fields = iter(part.decode(errors="replace") for part in sys.stdin.buffer.read().split(b"\0")[:-1])
+def read_pins(path, socket):
     try:
-        width, height, selected, count, searching = (int(next(fields)) for _ in range(5))
-        query, error = next(fields), next(fields)
-        query_cursor = int(next(fields))
-        sidebar_width, nav_focused = int(next(fields)), next(fields) == "1"
-        nav_selected, nav_offset = next(fields), int(next(fields))
-        navigation = [(next(fields), next(fields) == "1") for _ in range(int(next(fields)))]
-        entries = []
-        for _ in range(int(next(fields))):
-            session, name, program, path, windows, pane, pane_index, state = (
-                next(fields).replace("\n", "?").replace("\t", "?") for _ in range(8))
-            expanded, pinned, chosen = (next(fields) == "1" for _ in range(3))
-            entries.append(Entry(session, name, program, path, windows, expanded, pinned, chosen, pane, pane_index, state))
-    except (ValueError, StopIteration):
-        return 2
+        rows = Path(path).read_text(errors="replace").split("\n")
+    except OSError:
+        return set()
+    return {row.partition("\t")[2] for row in rows if row.startswith(socket + "\t")}
+
+
+def session_rows(sessions, pins, expanded, query, searching):
+    """Pair display entries with immutable action targets, including hidden panes."""
+    result = []
+    for sid, panes in sorted(sessions.items(), key=lambda item: item[1][0].session not in pins):
+        name = panes[0].session
+        pin = name in pins
+        if not searching:
+            count = len({pane.window_id for pane in panes})
+            entry = Entry(name, "", "", "", str(count), sid in expanded, pin, False,
+                          state=str(sum(pane.exited for pane in panes)))
+            result.append(((sid, "", ""), entry))
+            if sid not in expanded:
+                continue
+        for pane in panes:
+            if not (pane.matches(query) if searching else pane.active):
+                continue
+            target = (sid, pane.window_id, pane.pane_id if searching else "")
+            state = ":".join((str(int(pane.exited)), "" if pane.exit_status is None else str(pane.exit_status),
+                              str(pane.activity or ""), pane.mouse))
+            result.append((target, Entry(name, f"{pane.window_index}:{pane.window}", f"[{pane.program}]",
+                                         pane.path, "", False, pin, False, target[2], str(pane.pane_index), state)))
+    return result
+
+
+def draw_frame(request, binary, socket, pins, control):
+    (language, width, height, selected, offset, visible, searching, query, cursor, error,
+     sidebar, focus, nav_id, nav_offset, sid, wid, pane, expanded, *nodes) = request
+    os.environ["PIMUX_LANGUAGE"] = language
+    width, height, selected, offset, visible = map(int, (width, height, selected, offset, visible))
+    navigation = [(node[1:], node[0] == "1") for node in nodes]
+    try:
+        server, sessions = snapshot(binary, socket)
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        server, sessions = None, {}
+        error = tr("Could not read sessions. Press r to refresh or run pimux doctor.",
+                   "无法读取会话。按 r 刷新，或运行 pimux doctor。")
+    rows = session_rows(sessions, read_pins(pins, socket), set(expanded.split()), query,
+                        searching == "true" or bool(query))
+    if sid:
+        selected = next((i for i, (target, _) in enumerate(rows) if target == (sid, wid, pane)), selected)
+    selected = min(selected, max(0, len(rows) - 1))
+    offset = max(0, selected - visible + 1, min(offset, selected, len(rows) - visible))
+    if focus == "auto":
+        focus = "false" if rows else "true"
+    page = rows[offset:offset + visible]
+    entries = [replace(entry, selected=i == selected) for i, (_, entry) in enumerate(page, offset)]
     with console.capture() as capture:
         console.print(render(entries, navigation, width=width, height=height, selected=selected,
-                             count=count, query=query, searching=bool(searching), error=error,
-                             sidebar_width=sidebar_width, nav_focused=nav_focused,
-                             nav_selected=nav_selected, nav_offset=nav_offset, query_cursor=query_cursor), end="")
+                             count=len(rows), query=query, searching=searching == "true", error=error,
+                             sidebar_width=int(sidebar), nav_focused=focus == "true", nav_selected=nav_id,
+                             nav_offset=int(nav_offset), query_cursor=int(cursor)), end="", width=width)
     sys.stdout.write("\033[H\033[2J" + capture.get().rstrip("\n"))
+    sys.stdout.flush()
+    # Only machine IDs cross back to Bash. A click acts on the exact row *drawn*,
+    # even if another client has since renamed a window or reordered the list.
+    print(len(rows), selected, offset, focus, server or 0, len(page), file=control)
+    for target, entry in page:
+        print("|".join((*target, entry.pane_index)), file=control)
+    control.flush()
+
+
+def main(binary, socket, pins):
+    # Bash owns terminal input and lifecycle. Its coprocess pipe (fd 3) only
+    # carries navigation metadata and frame acknowledgements, never screen text.
+    with os.fdopen(3, "w") as control:
+        for node in navigation_entries("home"):
+            print("|".join((node.identity, node.parent, node.key)), file=control)
+        print("", file=control, flush=True)
+        for line in sys.stdin.buffer:
+            request = line.rstrip(b"\n").decode(errors="replace").split("\0")
+            draw_frame(request, binary, socket, pins, control)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(*sys.argv[1:]))

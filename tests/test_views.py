@@ -430,14 +430,18 @@ def test_manager_marks_exited_silent_and_mouse_left_on_panes(monkeypatch):
     assert label("", "2", name="") == "  2 exited"
 
 
-def test_manager_protocol_carries_pane_state(monkeypatch, capsys):
+def test_manager_protocol_carries_pane_state(monkeypatch, capsys, tmp_path):
+    from session_index import parse_rows
+
     monkeypatch.delenv("PIMUX_LANGUAGE", raising=False)
-    fields = ["100", "20", "0", "1", "0", "", "", "0", "0", "0", "manager", "0", "0", "1",
-              "work", "1:train", "[python]", "/srv", "", "", "", "1:2:0:000", "0", "0", "1"]
-    stream = io.BytesIO(("\0".join(fields) + "\0").encode())
-    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=stream))
-    assert manager_ui.main() == 0
+    data = b"55\t$2\twork\t\t\t@3\t1\ttrain\t%4\t0\t1\tpython\t/srv\t1\t2\t0\t000\n"
+    monkeypatch.setattr(manager_ui, "snapshot", lambda *_: parse_rows(data))
+    fields = ["en", "100", "20", "1", "0", "12", "false", "", "0", "", "0",
+              "auto", "manager", "0", "", "", "", "$2"]
+    control = io.StringIO()
+    manager_ui.draw_frame(fields, "tmux", "/isolated", tmp_path / "pins", control)
     assert "exit 2" in capsys.readouterr().out
+    assert control.getvalue().splitlines() == ["2 1 0 false 55 2", "$2|||", "$2|@3||0"]
 
 
 @pytest.mark.parametrize("url", ["", "host:99999", "ftp://host:1234", "http://host:0", "http://host/path", "http://host?x=y", "http://bad host:80"])

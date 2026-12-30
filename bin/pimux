@@ -89,7 +89,7 @@ pimux · Personal terminal
   pimux                 Open servers on Mac or local sessions on Linux
   pimux local           Open local sessions
   pimux -n NAME         Create or enter a session, with independent window selection
-  pimux ls [query]      List sessions and windows; filter names or directories
+  pimux ls [query]      List sessions and windows; --json lists individual panes
   pimux tmux COMMAND    Run a native tmux command on this workspace's server; no TTY required
   pimux -h              Print this help
   pimux help            Open the searchable help page
@@ -130,7 +130,7 @@ pimux · 个人工作终端
   pimux                 Mac 打开远程服务器，Linux 打开本机会话
   pimux local           打开本机会话
   pimux -n NAME         创建或进入命名会话，每个终端独立切换窗口
-  pimux ls [关键词]     查看会话和窗口，可按名称或目录筛选
+  pimux ls [关键词]     查看会话和窗口，--json 逐个列出分屏
   pimux tmux 命令       在当前工作空间的服务上执行原生 tmux 命令，无需交互终端
   pimux -h              打印此帮助
   pimux help            打开可搜索的帮助页面
@@ -479,21 +479,6 @@ enter_session() {
     if [[ -n ${TMUX:-} && -z $client ]]; then client=$(current_client); fi
     root=$(ensure_session "$name")
     connect_session "$root" '' "$client"
-}
-
-# A manager action closes the logical group, never just a hidden view reference.
-close_session() {
-    local root=$1 sid candidate
-    local -a command=()
-    while read -r sid; do
-        [[ -n $sid && $sid != "$root" ]] || continue
-        candidate=$(logical_session "$sid")
-        if [[ $candidate == "$root" ]]; then
-            command+=(kill-session -t "$sid" ';')
-        fi
-    done < <(session_ids)
-    command+=(kill-session -t "$root")
-    tmux "${command[@]}"
 }
 
 shell_quote() {
@@ -885,9 +870,16 @@ main() {
         fi
     fi
     case ${1:-} in
-        ''|local) load_manager; open_manager ;;
+        ''|local) [[ $# -le 1 ]] || { usage >&2; return 2; }; load_manager; open_manager ;;
         -n) [[ $# == 2 ]] || { usage >&2; return 2; }; enter_session "$2" ;;
-        ls) [[ $# -le 2 ]] || { usage >&2; return 2; }; list_sessions "${2:-}" ;;
+        ls)
+            shift
+            if [[ ${1:-} == --json ]]; then
+                [[ $# -le 2 ]] || { usage >&2; return 2; }
+                load_gpu; python_view session_index "${PIMUX_COMMAND[0]}" "$PIMUX_TARGET_SOCKET" "${2:-}"
+            fi
+            [[ $# -le 1 ]] || { usage >&2; return 2; }
+            list_sessions "${1:-}" ;;
         tmux)
             shift
             [[ $# -gt 0 ]] || { usage >&2; return 2; }

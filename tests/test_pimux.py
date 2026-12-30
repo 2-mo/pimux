@@ -2685,3 +2685,73 @@ def test_remote_servers_popup_returns_to_the_same_local_pane(server, preview_ter
     assert tmux('list-clients', '-F', '#{pane_id} #{pane_pid}') == selected
     os.write(master, b'\x01d')
     assert wait_terminal(process, master) == 0
+
+
+def test_pane_inventory_is_read_only_filterable_and_hides_only_live_views(server, tmp_path):
+    env, tmux = server
+
+    def inventory(*options):
+        raw = subprocess.check_output([str(SOURCE / "bin/pimux"), "ls", "--json", *options], env=env)
+        assert b"private scrollback" not in raw
+        return json.loads(raw)
+
+    source = tmux("display-message", "-p", "-t", "=seed:", "#{session_id}")
+    path = tmp_path / "space\n训练-data  "
+    path.mkdir()
+    window, pane = tmux("new-window", "-d", "-t", source, "-n", "baseline", "-c", str(path),
+                        "-P", "-F", "#{window_id} #{pane_id}", "printf 'private scrollback'; sleep 120").split()
+    other = tmux("split-window", "-d", "-t", pane, "-P", "-F", "#{pane_id}", "sleep 120")
+    view = tmux("new-session", "-d", "-s", "view", "-t", source, "-P", "-F", "#{session_id}")
+    tmux("set-option", "-t", view, "@pimux_origin", source)
+    tmux("set-option", "-t", view, "@pimux_view", "seed")
+    fields = "#{session_id} #{window_id} #{pane_id} #{pane_pid} #{window_active} #{pane_active}"
+    before = tmux("list-panes", "-a", "-F", fields)
+    result = inventory()
+    assert result["version"] == 1 and result["server_pid"] == int(tmux("display-message", "-p", "#{pid}"))
+    assert result["socket"] == str(Path(tmux("display-message", "-p", "#{socket_path}")).resolve())
+    assert len(result["panes"]) == 3
+    assert {item["session_id"] for item in result["panes"]} == {source}
+    item, = inventory("训练-data BaSeLiNe")["panes"]
+    assert (item["window_id"], item["pane_id"], item["active"]) == (window, pane, True)
+    assert item["path"].endswith("space 训练-data  ")
+    assert inventory(other)["panes"][0]["active"] is False
+    assert inventory("does-not-match")["panes"] == []
+    assert tmux("list-panes", "-a", "-F", fields) == before
+    tmux("kill-session", "-t", source)
+    assert {item["session_id"] for item in inventory()["panes"]} == {view}
+    tmux("kill-server")
+    empty = inventory()
+    assert empty["server_pid"] is None and empty["panes"] == []
+    assert subprocess.run(["tmux", "list-sessions"], env=env, capture_output=True).returncode != 0
+
+
+def test_manager_rechecks_target_after_confirmation(server, preview_terminals):
+    env, tmux = server
+    start, wait_for = preview_terminals
+    pane = tmux("new-window", "-d", "-t", "seed", "-n", "move-me", "-P", "-F", "#{pane_id}", "sleep 120")
+    destination = tmux("display-message", "-p", "-t", "seed:", "#{pane_id}")
+    process, master, _, output = start([str(SOURCE / "bin/pimux"), "local"], env)
+    wait_for(lambda: "会话管理".encode() in output)
+    os.write(master, b"/move-me\t\tx")
+    wait_for(lambda: "关闭分屏".encode() in output)
+    tmux("join-pane", "-d", "-s", pane, "-t", destination)
+    before = tmux("list-panes", "-a", "-F", "#{window_id}:#{pane_id}:#{pane_pid}")
+    os.write(master, b"y")
+    wait_for(lambda: "目标已改变".encode() in output)
+    assert tmux("list-panes", "-a", "-F", "#{window_id}:#{pane_id}:#{pane_pid}") == before
+    os.write(master, b"q")
+    assert wait_terminal(process, master) == 0
+
+
+def test_manager_cannot_close_reused_ids_on_restarted_server(server):
+    env, tmux = server
+    old = tmux("display-message", "-p", "#{pid}")
+    sid = tmux("display-message", "-p", "#{session_id}")
+    tmux("kill-server")
+    tmux("-f", "/dev/null", "new-session", "-d", "-s", "replacement")
+    assert tmux("display-message", "-p", "#{session_id}") == sid
+    script = 'source "$1"; configure_runtime; load_manager; manager_close "$2" "$3" "" ""'
+    rejected = subprocess.run(["bash", "-c", script, "test", str(SOURCE / "bin/pimux"), old, sid],
+                              env=env, capture_output=True)
+    assert rejected.returncode != 0
+    assert tmux("list-sessions", "-F", "#{session_name}") == "replacement"
