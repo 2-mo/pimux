@@ -11,7 +11,7 @@ import time
 from rich.text import Text
 
 from gpu_ui import console, edit_line, run_screen, tr
-from host_latency import probe
+from host_latency import TIMING_TTL, probe
 from hosts import fetch_host, run_operation, safe_text
 from server_list import Preferences, host_key, save_ids, server_rows, session_rows
 from ssh_discovery import discover, profile
@@ -21,16 +21,27 @@ from workspace_view import SNAPSHOT_TTL, render_dashboard
 STEPS = {'KEY_UP': -1, 'k': -1, 'KEY_DOWN': 1, 'j': 1, 'MOUSE_SCROLL_UP': -3, 'MOUSE_SCROLL_DOWN': 3}
 
 
+def server_list(inventory, config_files):
+    found = discover(config_files=config_files)
+    by_id = {host['host_id']: host for host in inventory}
+    for candidate in found['candidates']:
+        host = profile(candidate['alias'], candidate['ssh_config'])
+        by_id.setdefault(host['host_id'], host)
+    notes = [safe_text(note) for note in dict.fromkeys(found['notes'])
+             if note != 'pattern_or_negation_not_a_target']
+    return list(by_id.values()), notes
+
+
 class Dashboard:
-    def __init__(self, hosts, notes, *, latency=False):
+    def __init__(self, hosts, notes, *, latency=False, reload_servers=None):
         self.links = {host['host_id']: Workspace(host) for host in hosts}
         self.trees, self.errors, self.last_session = {}, {}, {}
         self.interrupted = {}
         self.expanded = set()
         self.preferences = Preferences()
         self.selected = self.preferences.initial(self.links)
-        self.notes = [safe_text(note) for note in dict.fromkeys(notes)
-                      if note != 'pattern_or_negation_not_a_target']
+        self.notes = notes
+        self.reload_servers, self.reload_job = reload_servers, None
         self.jobs, self.cancellations, self.due = {}, {}, {}
         # Reserve interactive capacity even if several background polls stall.
         self.workers = ThreadPoolExecutor(max_workers=3)
@@ -140,11 +151,15 @@ class Dashboard:
         self.select_session(hid)
 
     def refresh_latency(self, now):
-        changed = False
+        wall = time.time()
+        expired = [hid for hid, (_, _, sample) in self.latencies.items() if not 0 <= wall - sample < TIMING_TTL]
+        for hid in expired:
+            del self.latencies[hid]
+        changed = bool(expired)
         if self.probe_job:
             hid, future = self.probe_job
             if not future.done():
-                return False
+                return changed
             self.probe_job = None
             try:
                 status, ms, sampled = future.result()
@@ -157,15 +172,54 @@ class Dashboard:
                 changed = True
         if now >= self.probe_due and not self.prompt:
             for hid in self.requested or (self.visible_hosts if self.latency else []):
-                if hid in self.requested or hid not in self.latencies or time.time() - self.latencies[hid][2] >= 300:
+                if hid in self.requested or hid not in self.latencies:
                     self.probe_job = hid, self.workers.submit(probe, self.links[hid].host, self.probe_cancel)
                     self.probe_due = now + 2
                     return True
         return changed
 
+    def reload_aliases(self):
+        if not self.reload_job or not self.reload_job.done():
+            return False
+        # Avoid changing the row under an open dialog, search or action.
+        if self.panel or self.prompt or self.palette or self.search_origin is not None:
+            return False
+        job, self.reload_job = self.reload_job, None
+        try:
+            hosts, self.notes = job.result()
+        except (OSError, ValueError):
+            self.message = tr('Could not reload SSH aliases.', '无法重新读取 SSH 别名。')
+            return True
+        # Keep every authenticated master, even if its alias disappeared from
+        # disk. Never replace a verified transport or silently change accounts.
+        links = {host['host_id']: self.links.get(host['host_id']) or Workspace(host) for host in hosts}
+        for hid in self.trees:
+            links.setdefault(hid, self.links[hid])
+        for hid in self.links.keys() - links.keys():
+            self.links[hid].close()
+            self.errors.pop(hid, None)
+            self.interrupted.pop(hid, None)
+        self.links = links
+        self.preferences = Preferences()
+        self.probe_cancel.set()
+        self.probe_job, self.probe_cancel = None, Event()
+        self.requested.clear()
+        self.visible_hosts.clear()
+        self.latencies.clear()
+        for table in (self.snapshots, self.resource_errors):
+            for hid in table.keys() - self.trees.keys():
+                del table[hid]
+        if not self.selected or self.selected[0] not in links:
+            self.selected = None
+            self.position(self.hosts())
+        if not self.in_sessions:
+            self.message = tr('SSH aliases reloaded', '已重新读取 SSH 别名') + f'  ·  {len(links)} ' + tr('servers', '台服务器')
+        return True
+
     def refresh(self, force=False):
         now = time.monotonic()
-        changed = self.refresh_latency(now)
+        changed = self.reload_aliases()
+        changed = self.refresh_latency(now) or changed
         # Mark a cached reading stale once. Do not poll GPUs or redraw just
         # to count seconds when a resource panel is left open.
         if self.panel in ('resources', 'overview'):
@@ -491,6 +545,9 @@ class Dashboard:
             return True
         if name == 'q' or (name == 'KEY_ESCAPE' and not self.in_sessions):
             return True
+        if name == 'r' and not self.in_sessions and self.reload_servers and not self.reload_job:
+            self.reload_job = self.foreground.submit(self.reload_servers)
+            self.message = tr('Reading SSH aliases…', '正在读取 SSH 别名…')
         rows = self.rows()
         if not rows:
             return False
@@ -625,13 +682,11 @@ class Dashboard:
 
 
 def manage(inventory, config_files=None, *, latency=False):
-    found = discover(config_files=config_files)
-    by_id = {host['host_id']: host for host in inventory}
-    for candidate in found['candidates']:
-        host = profile(candidate['alias'], candidate['ssh_config'])
-        by_id.setdefault(host['host_id'], host)
+    def load():
+        return server_list(inventory, config_files)
+
     tty = os.ttyname(sys.stdin.fileno()) if sys.stdin.isatty() and sys.stdout.isatty() else None
-    dashboard = Dashboard(by_id.values(), found['notes'], latency=bool(tty and latency))
+    dashboard = Dashboard(*load(), latency=bool(tty and latency), reload_servers=load)
     try:
         while True:
             run_screen(dashboard.render, dashboard.on_key, dashboard.refresh, interval=.12,

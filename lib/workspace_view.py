@@ -102,7 +102,7 @@ def welcome():
         Text(''),
         Text(tr('Verify the host key with your administrator before the first login.',
                 '首次登录前，请向管理员核对主机密钥指纹。')),
-        Text(tr('Check ssh lab, then reopen pimux.', '用 ssh lab 确认可以登录，再打开 pimux。')),
+        Text(tr('Check ssh lab, then press r to reload aliases.', '用 ssh lab 确认可以登录，再按 r 刷新别名。')),
         Text(tr('Use pimux hosts discover to review aliases.', '运行 pimux hosts discover 检查别名。'), style=MUTED_STYLE),
     ]
 
@@ -155,7 +155,8 @@ def dashboard_actions(view):
                 add('s', 'socket', 'Switch tmux socket', '切换会话套接字')
                 add('d', 'disconnect', 'Disconnect and keep programs', '断开连接，保留程序', 'network')
         if connected:
-            add('r', 'refresh', 'Refresh sessions', '刷新会话列表')
+            if sid:
+                add('r', 'refresh', 'Refresh sessions', '刷新会话列表')
             add('n', 'create', 'New session', '新建会话')
         if pane:
             add('v', 'split-horizontal', 'Split left / right', '左右分屏')
@@ -165,6 +166,8 @@ def dashboard_actions(view):
             add('x', 'close', 'Close session (confirm)', '关闭会话（需确认）')
         if sid:
             add('←', 'back', 'Go back one level', '返回上一级')
+    if not view.in_sessions:
+        add('r', 'refresh', 'Refresh SSH aliases and current sessions', '刷新 SSH 别名和当前会话', 'network')
     add('Tab', 'local', 'Local sessions (disconnect SSH)', '回到本机会话（断开 SSH）')
     if sys.platform == 'darwin':
         add('o', 'proxy', 'Local proxy settings', '本机代理设置', 'network')
@@ -182,6 +185,7 @@ def help_lines():
             ('Enter', tr('Connect or return to the last selected session', '连接或回到上次选择的会话')),
             (':  Ctrl-P', tr('Find an action in English or Chinese', '用中文或英文查找操作')),
             ('p', tr('Pin this server locally', '在本机置顶服务器')),
+            ('r', tr('Reload SSH aliases and refresh the current connection', '重新读取 SSH 别名，刷新当前连接的会话')),
             ('t', tr('Measure TCP time on request. Jump hosts are skipped.', '按需测量 TCP 延迟。经跳板机的连接会跳过。')),
             ('i', tr('SSH hops, Tailscale and configured forwards', '查看 SSH 跳板、Tailscale 与端口转发配置')),
             ('G', tr('Compare memory on connected servers only', '比较已连接服务器的可用内存与显存')),
@@ -215,16 +219,35 @@ def help_lines():
     return lines
 
 
-def selection_detail(view, hid):
+def selected_work(view, hid):
     if not view.in_sessions:
-        return ''
+        return None, None
     _, sid, _, pane_id = view.selected
     session = next((s for s in view.trees[hid]['sessions'] if s['id'] == sid), None)
     if session:
         for pane in session['panes']:
             if len(pane) >= 9 and (pane[1] == pane_id if pane_id else pane[8]):
-                return '  ·  '.join(safe_text(v) for v in (pane[0], pane[1], *pane[4:7]) if v)
-    return ''
+                return session, pane
+    return session, None
+
+
+def selection_detail(pane):
+    if not pane:
+        return ''
+    return '  ·  '.join(safe_text(v) for v in (pane[0], pane[1], *pane[4:7]) if v)
+
+
+def work_heading(view, hid, width):
+    """Keep the intended attachment visible even while scrolling through GPUs."""
+    session, pane = selected_work(view, hid)
+    if not session:
+        return Text('')
+    target = Text(session['id'] + '  ', style=ACCENT).append(safe_text(session['name']), style='bold')
+    if not pane:
+        return fit(target, width)
+    command = tr('exited', '已退出') if pane[7] else safe_text(pane[5])
+    detail = Text(f'{pane[0]} {pane[1]}  {command}', style=MUTED_STYLE)
+    return pair(target, fit(detail, max(12, width // 2)), width)
 
 
 def route_lines(view):
@@ -269,7 +292,10 @@ def detail_lines(view, hid):
         if identity:
             lines += [Text(tr('Connected as ', '登录账户 ') + safe_text(identity[1]) + f'  ·  UID {identity[2]}', style=SUCCESS)]
         if view.in_sessions:
-            lines += [Text(''), Text(selection_detail(view, hid))]
+            session, pane = selected_work(view, hid)
+            if session:
+                lines += [Text(''), Text(session['id'] + '  ' + safe_text(session['name']), style=ACCENT),
+                          Text(selection_detail(pane))]
     lines += [Text(''), *route_lines(view)]
     if hid in view.latencies:
         minutes = max(0, int((time.time() - view.latencies[hid][2]) / 60))
@@ -388,6 +414,8 @@ def footer(view, width):
         pairs.append(('i', tr('details', '详情')))
         if view.search_origin:
             pairs.append(('Esc', tr('clear', '还原')))
+    else:
+        pairs.append(('r', tr('reload aliases', '刷新别名')))
     if sys.platform == 'darwin':
         pairs.append(('o', tr('proxy', '代理')))
     return hints([*pairs, ('?', tr('help', '帮助')), ('q', tr('back', '返回'))], width)
@@ -407,12 +435,12 @@ def feedback(view, width):
         if hid in view.errors:
             return fit(Text(safe_text(view.errors[hid]), style='red'), width)
         if view.in_sessions:
-            session = next((s for s in view.trees[hid]['sessions'] if s['id'] == view.selected[1]), {})
-            prefix = safe_text(session.get('prefix', ''))
+            session, pane = selected_work(view, hid)
+            prefix = safe_text((session or {}).get('prefix', ''))
             if prefix.startswith('C-'):
                 prefix = 'Ctrl-' + prefix[2:]
             note = tr('Detach  ', '离开  ') + prefix + ' d' if prefix and prefix != 'None' else ''
-            return pair(Text(selection_detail(view, hid), style=MUTED_STYLE), Text(note, style=MUTED_STYLE), width)
+            return pair(Text(selection_detail(pane), style=MUTED_STYLE), Text(note, style=MUTED_STYLE), width)
         if hid in view.trees:
             count = len(view.trees[hid]['sessions'])
             return fit(Text(view.links[hid].tmux_socket + '  ·  ' + f"{count} " + tr('sessions', '个会话') + '  ·  ' + location(view.links[hid].host), style=SUCCESS), width)
@@ -425,6 +453,7 @@ def panel(view, width, height):
     title = {'help': tr('Keyboard shortcuts', '快捷键'), 'resources': tr('Resources', '资源'),
              'details': tr('Connection details', '连接详情')}[view.panel]
     pairs = [('Esc', tr('back', '返回')), ('↑↓', tr('scroll', '滚动'))]
+    subtitle = Text('')
     if view.panel == 'help':
         lines = help_lines()
     else:
@@ -437,14 +466,14 @@ def panel(view, width, height):
             lines = resource_lines(view, hid, width)
             pairs.insert(0, ('r', tr('refresh', '刷新')))
             if view.in_sessions:
-                title += '   /   ' + view.selected[1]
+                subtitle = work_heading(view, hid, width)
                 pairs.insert(0, ('Enter', tr('attach', '进入')))
     wrapped = [fragment for line in lines for fragment in line.wrap(console, width)]
     view.page = max(1, height - 3)
     view.max_scroll = max(0, len(wrapped) - view.page)
     view.scroll = min(view.scroll, view.max_scroll)
     count = f'{view.scroll + 1}–{min(len(wrapped), view.scroll + view.page)} / {len(wrapped)}' if view.max_scroll else ''
-    body = [pair(Text(title, style=TITLE_STYLE), Text(count, style=MUTED_STYLE), width), Text('')]
+    body = [pair(Text(title, style=TITLE_STYLE), Text(count, style=MUTED_STYLE), width), subtitle]
     return screen(Group(*body, *wrapped[view.scroll:view.scroll + view.page]), hints(pairs, width), width, height)
 
 

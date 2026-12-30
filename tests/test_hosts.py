@@ -272,6 +272,49 @@ def test_dashboard_empty_inventory_does_not_connect_or_create(tmp_path, monkeypa
     assert manage([], [tmp_path / 'missing-ssh-config']) == 0
 
 
+def test_reload_aliases_finds_new_hosts_without_replacing_live_connections(tmp_path, monkeypatch):
+    from workspaces_ui import Dashboard, server_list
+    from workspace_connection import Workspace
+    from ssh_discovery import profile
+    config = tmp_path / 'ssh config'
+
+    def load():
+        return server_list([], [config])
+
+    def refresh():
+        assert not view.on_key('r')
+        if view.reload_job:
+            view.reload_job.result(timeout=2)
+            view.refresh()
+        assert not view.reload_job and not view.pending and not view.probe_job
+
+    monkeypatch.setattr(Workspace, 'open', lambda *args: pytest.fail('unexpected connection'))
+    view = Dashboard(*load(), reload_servers=load)
+    try:
+        assert not view.links and 'reload aliases' in display_picker(view)
+        config.write_text('Host alpha beta\n  HostName example.invalid\n')
+        refresh()
+        alpha, beta = (profile(name, config)['host_id'] for name in ('alpha', 'beta'))
+        assert view.selected == (alpha, '', '', '') and list(view.links) == [alpha, beta]
+        live = view.links[alpha]
+        tree = dict(instance=None, sessions=[], identity=['a' * 32, 'user', 1000])
+        view.deliver_tree(alpha, tree)
+        view.select_server(beta)
+        view.snapshots[beta] = time.monotonic(), {}
+        view.latencies[beta] = 'ok', 1, time.time()
+        config.write_text('Host gamma\n  HostName other.invalid\n')
+        refresh()
+        assert view.links[alpha] is live and view.trees[alpha] == tree
+        assert beta not in view.links and not view.latencies and not view.snapshots
+        assert view.links[view.selected[0]].host['alias'] == 'gamma'
+        view.forget_tree(alpha)
+        config.write_text('')
+        refresh()
+        assert not view.links and view.selected is None and not view.on_key('KEY_ENTER')
+    finally:
+        view.close()
+
+
 def test_workspace_snapshot_uses_only_verified_master_and_bound_account(tmp_path, monkeypatch):
     import workspace_connection
     host = entry(tmp_path)
@@ -497,6 +540,9 @@ def test_picker_is_silent_until_an_explicit_timing_request(tmp_path, monkeypatch
         assert view.refresh() and measured == ['gamma']
         assert '5 ms' in display_picker(view)
         assert view.refresh() is False
+        view.latencies['gamma'] = 'ok', 5, time.time() - 301
+        assert view.refresh() and '5 ms' not in display_picker(view)
+        assert not view.refresh() and measured == ['gamma'] and not view.probe_job
     finally:
         view.close()
 
@@ -511,6 +557,31 @@ def test_opt_in_timing_reuses_cache_and_skips_proxyjump(tmp_path, monkeypatch):
     monkeypatch.setattr(host_latency, 'measure', lambda *args: pytest.fail('measured again'))
     assert host_latency.probe(host)[:2] == ('proxy', None)
     assert host_latency.probe(entry(tmp_path))[:2] == ('pending', None)
+
+
+def test_changed_ssh_include_invalidates_old_tcp_timing(tmp_path, monkeypatch):
+    import host_latency
+    from ssh_discovery import profile
+    config, child = tmp_path / 'config', tmp_path / 'lab.conf'
+    config.write_text(f'Include "{child}"\n')
+    child.write_text('Host lab\n  HostName original.invalid\n')
+    host = profile('lab', config)
+    clock = time.time()
+    calls = []
+
+    def fake_timing(host, cancel, frozen):
+        assert frozen != str(config)
+        calls.append(host['host_id'])
+        return 'ok', len(calls)
+
+    monkeypatch.setattr(host_latency, 'measure', fake_timing)
+    monkeypatch.setattr(host_latency.time, 'time', lambda: clock)
+    assert host_latency.probe(host)[:2] == ('ok', 1)
+    assert host_latency.probe(host)[:2] == ('ok', 1)
+    child.write_text('Host lab\n  HostName replacement.invalid\n')
+    assert host_latency.probe(host)[:2] == ('pending', None)
+    clock += 3
+    assert host_latency.probe(host)[:2] == ('ok', 2)
 
 
 @pytest.mark.parametrize('change', ['none', 'user', 'instance', 'socket', 'pane', 'deliberate'])
@@ -586,6 +657,11 @@ def test_dashboard_cached_resources_keep_exact_pane_and_do_not_show_zero_for_unk
         assert not view.on_key('g')
         rendered = display_picker(view)
         assert 'Memory unavailable' in rendered and 'GPU-X' in rendered and '0 / 12000' not in rendered
+        for width in (43, 84, 115):
+            view.on_key('KEY_END')
+            header = display_picker(view, width, 9).splitlines()[1]
+            assert all(word in header for word in ('实验', '$1', '@4', '%4', 'tail'))
+            assert 'python' not in header
         assert not view.resource_jobs
         assert not view.on_key('KEY_ESCAPE') and view.selected == key
         view.on_key('g')

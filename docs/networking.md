@@ -59,7 +59,7 @@ Status fields vary by client version. Unknown readings stay unknown. PiMux does 
 
 ## Check latency when needed
 
-On the server row, press `t` to time a direct TCP connection to the configured SSH endpoint. This contacts the selected endpoint without authenticating. It skips jump routes. `pimux hosts manage --latency` opts into timing visible direct hosts. Results are cached locally for five minutes per host and probes are spaced at least two seconds apart across terminals. This measures a TCP connection, excluding DNS and authentication. It cannot predict application delay.
+On the server row, press `t` to time a direct TCP connection to the configured SSH endpoint. This contacts the selected endpoint without authenticating. It skips jump routes. `pimux hosts manage --latency` opts into timing visible direct hosts. Results are cached locally for five minutes per host and configuration. Changing an included SSH file invalidates the previous timing on the next request. Measurements are spaced at least two seconds apart across terminals. This measures a TCP connection, excluding DNS and authentication. It cannot predict application delay.
 
 ## Keep tunnels separate
 

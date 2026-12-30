@@ -24,10 +24,12 @@ pimux hosts manage
 
 Use `/` to narrow the server list and `Enter` to connect. The last successful host is highlighted at the next launch. `p` toggles a local pin. With no search active, `i` previews the configured path and `?` opens help. For an action you cannot remember, press `:` or `Ctrl-P`, type `gpu`, `jump` or `跳板` and choose from the available commands. The server list alone sends no requests to hosts.
 
+After editing SSH config, press `r` in the server list. PiMux reloads aliases in the background and keeps existing connections. Removing a connected alias from disk leaves that connection open. To remove its row, disconnect with `d` and press `r` again. If a destination has changed, check `i` and verify the new host before logging in.
+
 ## Find a running experiment
 
 1. Once connected, select a session. Press `→` to expand its panes. Search with `/` and words such as `vision tail` to reveal even an unfocused log pane. Each word must match the session or the same pane's metadata. No terminal output is searched. Press `Tab` to keep the match without opening it.
-2. Press `g` for memory and GPUs, then `Enter` to attach to the selected session or pane. Press `g` again to return without attaching. Use `G` to compare connected hosts.
+2. Press `g` for memory and GPUs. Check the session name, pane ID and program at the top, then press `Enter` to attach. Press `g` again to return without attaching. Use `G` to compare connected hosts.
 3. While attached, use the host's tmux bindings. Detach with the remote prefix followed by `d`, usually `Ctrl-b` then `d` on stock tmux or `Ctrl-a` then `d` in a PiMux workspace. The picker shows the prefix when available.
 4. Press `←` to collapse a session and again to select the host. You can connect another host or press `d` on the host row to disconnect. `q` exits the picker and closes its connections.
 

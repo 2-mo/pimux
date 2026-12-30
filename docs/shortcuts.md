@@ -19,7 +19,7 @@ Open with `pimux hosts manage`. Fresh Mac installations start here.
 | `i` / `t` | Preview the configured route / time a direct TCP connection. |
 | `g` / `G` | Check this host / compare connected hosts. |
 | `s` / `d` | On a connected host, switch tmux sockets / disconnect and leave jobs running. |
-| `r` | Refresh the current connected host or active panel. |
+| `r` | In the server list, reload SSH aliases and refresh the current connection. In a panel, refresh its contents. |
 | `L` / `?` | Switch language / show keyboard help. |
 | `Tab` / `q` | Close links and open local sessions / leave the picker. |
 | `o` | Open local proxy settings on macOS. |
