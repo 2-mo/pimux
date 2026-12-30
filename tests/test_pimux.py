@@ -277,10 +277,25 @@ esac
     assert result.returncode == 0, result.stderr
 
 
-def test_shell_initializes_starship_when_only_environment_was_inherited(tmp_path):
+@pytest.mark.parametrize('layout', ['checkout', 'installed'])
+def test_shell_initializes_starship_when_only_environment_was_inherited(tmp_path, layout):
+    env = dict(os.environ, HOME=str(tmp_path), STARSHIP_SHELL='bash')
     if not shutil.which('starship'):
-        pytest.skip('requires starship')
-    env = dict(os.environ, STARSHIP_SHELL='bash')
+        # Exercise the prompt hook on minimal CI images as well.
+        stub = tmp_path / '.local/bin/starship'
+        stub.parent.mkdir(parents=True)
+        stub.write_text("""#!/bin/sh
+test "$*" = "init bash" || exit 1
+echo 'starship_precmd() { :; }'
+echo 'PROMPT_COMMAND+=(starship_precmd)'
+""")
+        stub.chmod(0o755)
+    rc, config = SOURCE / 'lib/bashrc', SOURCE / 'config/starship.toml'
+    if layout == 'installed':
+        dest = tmp_path / '.config/pimux'
+        shutil.copytree(SOURCE / 'lib', dest, ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copyfile(config, dest / config.name)
+        rc, config = dest / 'bashrc', dest / config.name
     env.pop('TMUX', None)
     env.pop('TMUX_PANE', None)
     env['PIMUX_PROXY_FILE'] = str(tmp_path / 'proxy')
@@ -288,13 +303,13 @@ def test_shell_initializes_starship_when_only_environment_was_inherited(tmp_path
     script = '''set -e
 source "$1"
 declare -F starship_precmd >/dev/null
-before=$PROMPT_COMMAND
+before=$(declare -p PROMPT_COMMAND)
 source "$1"
-[[ $PROMPT_COMMAND == "$before" ]]
-[[ $STARSHIP_CONFIG == "$HOME/.config/pimux/starship.toml" ]]
+[[ $(declare -p PROMPT_COMMAND) == "$before" ]]
+[[ $STARSHIP_CONFIG -ef $2 ]]
 '''
     result = subprocess.run(['bash', '--noprofile', '--norc', '-ic', script,
-                             'test', str(SOURCE / 'lib/bashrc')], env=env,
+                             'test', str(rc), str(config)], env=env,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
