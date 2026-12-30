@@ -195,7 +195,7 @@ def demo(t):
         controls.append(f'<a id="tab-{key}" class="tab" href="#{key}">{icon(key)}{title}</a>')
         loading = 'fetchpriority="high"' if primary else 'loading="lazy"'
         default = ' data-default' if primary else ''
-        panels.append(f'''<figure class="stage" id="{key}"{default}>
+        panels.append(f'''<div class="stage" id="{key}"{default}><figure>
 <div class="terminal">
 <div class="chrome"><i></i><i></i><i></i><span>pimux</span><small>{t("Demo", "示例")}</small></div>
 <picture>
@@ -203,7 +203,7 @@ def demo(t):
 <img src="{files}wide.svg" width="960" height="350" alt="PiMux · {title} · gpu-lab" {loading}>
 </picture></div>
 <figcaption>{caption}</figcaption>
-</figure>''')
+</figure></div>''')
     return f'''<section class="demo switch" aria-label="{t("Product preview", "产品演示")}">
 <div class="tabs">{"".join(controls)}</div>{"".join(panels)}</section>'''
 

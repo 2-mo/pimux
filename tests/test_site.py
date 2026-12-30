@@ -49,6 +49,9 @@ class Page(HTMLParser):
             self.scripts.append(attrs["src"])
         if tag == "img":
             assert "alt" in attrs and "width" in attrs and "height" in attrs
+        # app.js assigns role=tabpanel. Keep figures and captions inside it.
+        if "stage" in attrs.get("class", "").split():
+            assert tag == "div"
 
 
 @pytest.fixture(scope="module")

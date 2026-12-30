@@ -169,7 +169,12 @@ install_starship() (
     curl --fail --show-error --silent --location --proto '=https' --tlsv1.2 \
         https://starship.rs/install.sh -o "$installer"
     mkdir -p -- "$HOME/.local/bin"
-    sh "$installer" --yes --bin-dir "$HOME/.local/bin"
+    # PiMux enables Starship in its own shells. The generic post-install
+    # tutorial would tell the user to edit every shell profile manually.
+    # Keep progress, warnings, stderr and the actual installer exit status.
+    sh "$installer" --yes --bin-dir "$HOME/.local/bin" |
+        sed '/Please follow the steps for your shell to complete the installation:/,$d' || return
+    printf 'PiMux loads Starship inside its sessions. No extra prompt setup is required.\n'
 )
 
 install_macos_dependencies() {
@@ -195,8 +200,18 @@ install_macos_dependencies() {
 }
 
 installer_next_step() {
-    printf '%s\n' 'Rerun as your normal user after resolving the dependencies:' \
-        '  curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh | bash' >&2
+    local flag=''
+    case ${PIMUX_INSTALL_CHANNEL:-source} in
+        main) flag=' --main' ;;
+        release) ;;
+        *)
+            printf '%s\n' 'After resolving dependencies, rerun bash scripts/setup-tmux.sh from the same checkout.' \
+                'The separate Linux release installer is at https://raw.githubusercontent.com/2-mo/pimux/main/install.sh' >&2
+            return ;;
+    esac
+    printf '%s\n' 'After resolving dependencies, use a fresh directory and run as your normal user.' \
+        '  curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o install-pimux.sh &&' \
+        "    bash install-pimux.sh$flag" >&2
 }
 
 installer_confirm() (

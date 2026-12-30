@@ -2,7 +2,7 @@
 # Install the latest Linux release or opt into the main branch.
 set -euo pipefail
 [[ $(uname -s) == Linux ]] || {
-    printf 'This download installer supports Linux. For the macOS source preview, use a reviewed checkout and scripts/setup-tmux.sh; see docs/macos.md.\n' >&2
+    printf 'This installer supports Linux. On macOS use install-macos.sh or see https://2-mo.github.io/pimux/docs/macos/.\n' >&2
     exit 1
 }
 if [[ $# == 1 && $1 == --main ]]; then
