@@ -56,7 +56,7 @@ manager_close() {
             if [[ $(logical_session "$other") == "$sid" ]]; then
                 command="kill-session -t '$other' ; $command"
             fi
-        done < <(session_ids)
+        done < <(tmux list-sessions -f '#{?@pimux_view,1,0}' -F '#{session_id}' 2>/dev/null)
     fi
     result=$(tmux if-shell -F -t "$target" "$guard" "$command" 'display-message -p PIMUX_STALE' 2>/dev/null) || return 1
     [[ $result != PIMUX_STALE ]]

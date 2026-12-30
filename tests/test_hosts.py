@@ -663,3 +663,36 @@ def test_jump_diagnostics_never_copy_private_logs(tmp_path):
     assert ssh_failure(tmp_path) == ('host_key_error', 'Jump 1 (edge) · SSH host key verification failed')
     (tmp_path / 'hop-2.alias').write_text('\x1b[2J')
     assert ssh_failure(tmp_path) == ('host_key_error', 'Jump 1 · SSH host key verification failed')
+
+
+def test_picker_tab_keeps_a_filtered_pane_for_resource_review(tmp_path):
+    view = picker(tmp_path)
+    try:
+        for key in '/beta':
+            view.on_key(key)
+        assert not view.on_key('KEY_TAB')
+        assert view.selected == ('beta', '', '', '') and not view.query and not view.pending
+        assert not view.on_key('KEY_ENTER')
+        for key in '/0.1 tail':
+            view.on_key(key)
+        assert not view.on_key('\t')
+        selected = ('beta', '$1', '@4', '%4')
+        assert view.selected == selected and not view.editing and view.search_origin is None
+        assert selected in [row.key for row in view.rows()]
+        assert 'monitor/logs' in display_picker(view)
+        caps = snapshot(entry(tmp_path))['capabilities']
+        caps['gpu']['data'] = [dict(index=3, name='GPU', memory_used_mib=512, memory_total_mib=8192)]
+        view.snapshots['beta'] = time.monotonic(), caps
+        assert not view.on_key('g')
+        assert '7.5 GiB free' in display_picker(view)
+        view.resource_errors['beta'] = 'read failed'
+        assert 'Last successful snapshot' in display_picker(view)
+        assert view.on_key('KEY_ENTER') and view.pending[1] == selected
+        view.pending = None
+        for key in '/nothing':
+            view.on_key(key)
+        assert not view.on_key('KEY_TAB') and view.editing and not view.pending
+        view.on_key('KEY_ESCAPE')
+        assert view.selected == selected
+    finally:
+        view.close()

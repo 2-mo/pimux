@@ -375,6 +375,14 @@ class Dashboard:
         if name == 'MOUSE_LEFT':
             return self.click(key.mouse_xy)
         if self.editing:
+            if name in ('\t', 'KEY_TAB'):
+                # Commit the highlighted match without opening an SSH channel.
+                # Keep an otherwise hidden matching pane visible in the full tree.
+                if self.rows():
+                    if self.selected[3]:
+                        self.expanded.add(self.selected[:2])
+                    self.end_search()
+                return False
             if name not in {'KEY_UP', 'KEY_DOWN', 'KEY_PGUP', 'KEY_PGDOWN', 'KEY_ENTER',
                             'MOUSE_SCROLL_UP', 'MOUSE_SCROLL_DOWN'}:
                 self.query, self.query_cursor = edit_line(self.query, self.query_cursor, name)

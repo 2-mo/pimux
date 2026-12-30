@@ -129,7 +129,7 @@ class ScreenPainter:
         else:
             # Keep the title, search and focused row together. Use absolute
             # positions for other changed lines so SSH needn't resend the tree.
-            output = "\033[H" + lines[0] + "\n\033[2K" + lines[1]
+            output = "\033[H\033[2K" + lines[0] + "\n\033[2K" + lines[1]
             for index in range(2, len(lines)):
                 if index == focus or lines[index] != self.lines[index]:
                     output += f"\033[{index + 1};1H\033[2K" + lines[index]

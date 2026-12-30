@@ -122,6 +122,7 @@ def help_lines():
         (tr('Servers', '服务器'), [
             ('↑ ↓  j k', tr('Move selection. Home / End and PgUp / PgDn jump.', '移动选择。Home / End 跳转首尾，PgUp / PgDn 翻页。')),
             ('/', tr('Search names, SSH aliases, addresses or IDs', '搜索名称、SSH 别名、地址或 ID')),
+            ('Tab', tr('Keep a search match without opening it', '搜索时保留选中项，退出输入')),
             ('Enter', tr('Connect or return to the last selected session', '连接或回到上次选择的会话')),
             ('p', tr('Pin this server locally', '在本机置顶服务器')),
             ('t', tr('Measure TCP time on request. Jump hosts are skipped.', '按需测量 TCP 延迟。经跳板机的连接会跳过。')),
@@ -243,6 +244,14 @@ def meter(used, total, width):
     return Text('█' * filled, style=WARN if used / total >= .9 else SUCCESS).append('░' * (count - filled) + '  ', style=MUTED_STYLE)
 
 
+def usage_line(used, total, width, *, ram=False):
+    amount = total - used if ram else (total - used) / 1024
+    free = tr(f'{amount:.1f} GiB free', f'空闲 {amount:.1f} GiB')
+    reading = f'{used:.1f} / {total:.1f} GiB' if ram else f'{used:g} / {total:g} MiB'
+    line = meter(used, total, width)
+    return line.append(reading).append('   ' + free, style=SUCCESS)
+
+
 def resource_lines(view, hid, width):
     lines = []
     if hid in view.resource_jobs:
@@ -256,14 +265,16 @@ def resource_lines(view, hid, width):
     stamp, caps = view.snapshots[hid]
     age = max(0, int(time.monotonic() - stamp))
     clock = time.strftime('%H:%M:%S', time.localtime(time.time() - age))
-    lines.append(Text(tr('Snapshot · ', '资源快照 · ') + clock, style=MUTED_STYLE))
+    label = (tr('Last successful snapshot · ', '上次成功读取 · ') if hid in view.resource_errors
+             else tr('Snapshot · ', '资源快照 · '))
+    lines.append(Text(label + clock, style=MUTED_STYLE))
     metrics = caps['resources']['data']
     if metrics:
         total = metrics['memory_total_kib'] / 1048576
         used = total - metrics['memory_available_kib'] / 1048576
         lines += [
             Text(''), Text(tr('Memory', '内存'), style=ACCENT),
-            meter(used, total, width).append(f'{used:.1f} / {total:.1f} GiB'),
+            usage_line(used, total, width, ram=True),
             Text(tr('Load  1 / 5 / 15 min     ', '负载  1 / 5 / 15 分钟     ')).append('  '.join(f'{n:.2f}' for n in metrics['load'])),
         ]
     else:
@@ -273,10 +284,10 @@ def resource_lines(view, hid, width):
     for card in gpu['data'] or []:
         used, total = card['memory_used_mib'], card['memory_total_mib']
         lines.append(Text(f"GPU {card['index']}  " + safe_text(card['name']), style='bold'))
-        if used is None or total is None:
+        if used is None or total is None or not 0 <= used <= total:
             lines.append(Text(tr('Memory unavailable', '显存读数不可用'), style=MUTED_STYLE))
         else:
-            lines.append(meter(used, total, width).append(f'{used:g} / {total:g} MiB'))
+            lines.append(usage_line(used, total, width))
     if not gpu['data']:
         description = tr('No GPU data', '暂无 GPU 数据')
         if gpu['reason'] == 'tool_missing':
@@ -293,7 +304,7 @@ def footer(view, width):
             return hints([('Enter', tr('create', '创建')), ('Esc', tr('cancel', '取消'))], width)
         return hints([('y', tr('confirm close', '确认关闭')), ('Esc', tr('cancel', '取消'))], width)
     if view.editing:
-        return hints([('↑↓', tr('choose', '选择')), ('Enter', tr('open', '进入')),
+        return hints([('Enter', tr('open', '进入')), ('Tab', tr('select', '选中')), ('↑↓', tr('choose', '选择')),
                       ('Esc', tr('restore', '还原')), ('Ctrl-U', tr('clear', '清空'))], width)
     pairs = []
     if view.selected:
@@ -411,7 +422,9 @@ def render_dashboard(view, width, height):
         title.append(f'   {len(view.trees)}/{len(view.links)} ' + tr('connected', '已连接'), style=MUTED_STYLE)
     nav = key_hints([('Tab', tr('local', '本机')), ('L', tr('中文', 'English')),
                      ('?', tr('keys', '按键')), ('q', tr('back', '返回'))])
-    if width < 62:
+    if view.editing:
+        nav = key_hints([('Tab', tr('select', '选中')), ('Esc', tr('cancel', '取消'))])
+    elif width < 62:
         nav = key_hints([('Tab', tr('local', '本机')), ('?', tr('keys', '按键'))])
     body = [pair(title, nav, width)]
     if view.search_origin is not None:
@@ -460,7 +473,8 @@ def render_dashboard(view, width, height):
                     row = left_rows[n]
                     line = host_line(view, row, left)
                     view.hits.append((y, 0, left, row.key))
-                line = fit(line, left, pad=wide)
+                # Limit the host highlight to its own column.
+                line = Text('').append_text(fit(line, left, pad=wide))
             if wide:
                 line.append(' │ ', style=MUTED_STYLE)
             if show_sessions:

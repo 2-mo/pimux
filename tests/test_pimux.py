@@ -2721,11 +2721,23 @@ def test_pane_inventory_is_read_only_filterable_and_hides_only_live_views(server
     item, = inventory("训练-data BaSeLiNe")["panes"]
     assert (item["window_id"], item["pane_id"], item["active"]) == (window, pane, True)
     assert item["path"].endswith("space 训练-data  ")
+    location = f"{item['window_index']}.{item['pane_index']}"
+    assert inventory("baseline " + location)["panes"] == [item]
+    listing = subprocess.check_output([str(SOURCE / "bin/pimux"), "ls", "BaSeLiNe"], env=env, text=True)
+    assert "2 panes" in listing and "训练-data" in listing and len(listing.splitlines()) == 1
     assert inventory(other)["panes"][0]["active"] is False
     assert inventory("does-not-match")["panes"] == []
     assert tmux("list-panes", "-a", "-F", fields) == before
     tmux("kill-session", "-t", source)
     assert {item["session_id"] for item in inventory()["panes"]} == {view}
+    replacement = tmux("new-session", "-d", "-s", "seed", "-P", "-F", "#{session_id}")
+    assert {row["session_id"] for row in inventory()["panes"]} == {view, replacement}
+    assert len(subprocess.check_output([str(SOURCE / "bin/pimux"), "ls"], env=env).splitlines()) == 3
+    pid = tmux("display-message", "-p", "#{pid}")
+    script = 'source "$1"; configure_runtime; load_manager; manager_close "$2" "$3" "" ""'
+    subprocess.run(["bash", "-c", script, "test", str(SOURCE / "bin/pimux"), pid, replacement],
+                   env=env, capture_output=True, check=True)
+    assert tmux("list-sessions", "-F", "#{session_id}") == view
     tmux("kill-server")
     empty = inventory()
     assert empty["server_pid"] is None and empty["panes"] == []

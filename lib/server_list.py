@@ -114,7 +114,7 @@ def session_rows(hid, tree, expanded, query):
         for entry in panes:
             wid, pane, wi, pi = entry[:4]
             if needs:
-                searchable = ' '.join(map(str, entry[:7])).casefold()
+                searchable = f'{wi}.{pi} ' + ' '.join(map(str, entry[:7])).casefold()
                 if not all(word in searchable for word in needs):
                     continue
             prefix = title + '  ' if needs else '    '

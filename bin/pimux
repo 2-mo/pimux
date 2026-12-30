@@ -272,29 +272,22 @@ validate_session_name() {
 
 # Use stable session IDs for links; names remain the user's public interface.
 logical_session() {
-    local target=$1 origin name
+    local target=$1 origin name group root=''
     origin=$(tmux show-options -qv -t "$target" @pimux_origin)
     name=$(tmux show-options -qv -t "$target" @pimux_view)
-    if [[ -n $origin ]] && tmux has-session -t "$origin" 2>/dev/null; then
-        printf '%s\n' "$origin"
-    elif [[ -n $name ]] && tmux has-session -t "=$name" 2>/dev/null; then
-        tmux display-message -p -t "=$name:" '#{session_id}'
-    else
-        printf '%s\n' "$target"
+    if [[ $origin =~ ^\$[0-9]+$ ]]; then
+        root=$origin
+    elif [[ -z $origin && -n $name ]]; then
+        root=$(tmux display-message -p -t "=$name:" '#{session_id}' 2>/dev/null || true)
     fi
-}
-
-session_ids() {
-    tmux list-sessions -F '#{session_id}' 2>/dev/null || true
-}
-
-logical_sessions() {
-    local sid root
-    while read -r sid; do
-        [[ -n $sid ]] || continue
-        root=$(logical_session "$sid")
-        [[ $root != "$sid" ]] || printf '%s\n' "$sid"
-    done < <(session_ids)
+    if [[ -n $root && $root != "$target" ]]; then
+        group=$(tmux display-message -p -t "$target:" '#{session_group}')
+        if [[ -n $group && $(tmux display-message -p -t "$root:" '#{session_group}' 2>/dev/null) == "$group" ]]; then
+            printf '%s\n' "$root"
+            return
+        fi
+    fi
+    printf '%s\n' "$target"
 }
 
 client_session() {
@@ -520,21 +513,6 @@ open_manager() {
         socket=$(tmux display-message -p '#{socket_path}')
         command="$(shell_quote "$PIMUX_LAUNCHER") __manager $(shell_quote "$socket") $(shell_quote "$client") $(shell_quote "$expanded")"
         tmux display-popup -E -c "$client" -d "$cwd" -w 95% -h 90% "$command"
-    fi
-}
-
-list_sessions() {
-    local query=${1:-} sid windows=''
-    while read -r sid; do
-        [[ -n $sid ]] || continue
-        windows+=$(tmux list-windows -t "$sid" -F '#{session_name}  #{window_index}:#{window_name}  [#{window_panes} panes]  #{pane_current_path}')$'\n'
-    done < <(logical_sessions)
-    if [[ -z $windows ]]; then
-        printf_ui '暂无会话。运行 pimux -n NAME 创建，或在 pimux 管理列表中按 n。\n'
-    elif [[ -n $query ]]; then
-        printf '%s' "$windows" | grep -Fi -- "$query" || printf_ui '没有匹配的窗口。\n'
-    else
-        printf '%s' "$windows"
     fi
 }
 
@@ -955,7 +933,7 @@ main() {
                 load_gpu; python_view session_index "${PIMUX_COMMAND[0]}" "$PIMUX_TARGET_SOCKET" "${2:-}"
             fi
             [[ $# -le 1 ]] || { usage >&2; return 2; }
-            list_sessions "${1:-}" ;;
+            load_gpu; python_view session_index "${PIMUX_COMMAND[0]}" "$PIMUX_TARGET_SOCKET" "${1:-}" windows ;;
         tmux)
             shift
             [[ $# -gt 0 ]] || { usage >&2; return 2; }

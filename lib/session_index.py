@@ -28,7 +28,7 @@ class Pane:
 
     def matches(self, query):
         label = (f"{self.session} / {self.window_index}:{self.window} / {self.pane_index}  "
-                 f"[{self.program}]  {self.path}  {self.session_id} {self.window_id} {self.pane_id}")
+                 f"{self.window_index}.{self.pane_index}  [{self.program}]  {self.path}  {self.session_id} {self.window_id} {self.pane_id}")
         folded = label.casefold()
         return all(word in folded for word in query.casefold().split())
 
@@ -71,9 +71,11 @@ def parse_rows(data):
     logical = {}
     for sid, panes in sessions.items():
         origin, view = origins[sid]
-        root = origin if origin in sessions else names.get(view)
-        if not root or root == sid:
-            logical[sid] = panes
+        root = origin or names.get(view)
+        # Reusing a closed session's name must never hide its surviving view.
+        if root and root in sessions and root != sid and panes[0].window_id == sessions[root][0].window_id:
+            continue
+        logical[sid] = panes
     return server, logical
 
 
@@ -91,12 +93,38 @@ def snapshot(binary, socket):
     return parse_rows(result.stdout)
 
 
-def main(binary, socket, query=""):
+def windows(sessions, query):
+    chinese = os.environ.get("PIMUX_LANGUAGE") == "zh"
+    if not sessions:
+        print("暂无会话。运行 pimux -n NAME 创建，或在 pimux 管理列表中按 n。" if chinese else
+              "No sessions. Run pimux -n NAME or press n in the pimux manager.")
+        return
+    found = False
+    for panes in sessions.values():
+        counts = {}
+        for pane in panes:
+            counts[pane.window_id] = counts.get(pane.window_id, 0) + 1
+        for pane in panes:
+            if not pane.active:
+                continue
+            line = (f"{pane.session}  {pane.window_index}:{pane.window}  "
+                    f"[{counts[pane.window_id]} panes]  {pane.path}")
+            if query.casefold() in line.casefold():
+                print(line)
+                found = True
+    if not found:
+        print("没有匹配的窗口。" if chinese else "No matching windows.")
+
+
+def main(binary, socket, query="", mode="json"):
     try:
         server, sessions = snapshot(binary, socket)
     except (subprocess.TimeoutExpired, RuntimeError, OSError, ValueError):
         print("Could not read the tmux workspace. Run pimux doctor.", file=sys.stderr)
         return 1
+    if mode == "windows":
+        windows(sessions, query)
+        return 0
     panes = [asdict(row) for rows in sessions.values() for row in rows if row.matches(query)]
     print(json.dumps({"version": 1, "socket": socket, "server_pid": server, "panes": panes}))
     return 0
