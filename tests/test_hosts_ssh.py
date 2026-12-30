@@ -335,6 +335,11 @@ def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
         first, second = a.open(), b.open()
         assert first['identity'] != second['identity']
         assert first['sessions'] == second['sessions']
+        master = b.process
+        caps = b.resources()
+        assert caps['resources']['data']['memory_total_kib'] > 0
+        assert caps['network']['reason'] == caps['sessions']['reason'] == 'not_requested'
+        assert b.process is master and master.poll() is None
         b.run('create', instance=second['instance'], name='实验 一')
         experiment = next(s for s in b.refresh()['sessions'] if s['name'] == '实验 一')
         wid, pane, *_ = experiment['panes'][0]

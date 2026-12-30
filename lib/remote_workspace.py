@@ -53,17 +53,29 @@ def dependent_views(socket, sid):
 
 
 def session_tree(socket):
-    layout = tmux(socket, 'list-panes', '-a', '-F',
-                  '#{session_id} #{window_id} #{pane_id} #{window_index} #{pane_index} #{?@pimux_view,1,0}')
+    # One tmux read regardless of session count. Replace record delimiters
+    # before parsing. No shell arguments, scrollback or environment values.
+    def label(field_name):
+        return "#{s/[\001-\037\177]/ /:" + field_name + "}"
+
+    fmt = '\t'.join((
+        '#{session_id}', '#{window_id}', '#{pane_id}', '#{window_index}', '#{pane_index}',
+        '#{?@pimux_view,1,0}', label('session_name'), label('window_name'),
+        label('pane_current_command'), label('pane_current_path'), '#{pane_dead}',
+        '#{&&:#{window_active},#{pane_active}}',
+    ))
+    layout = tmux(socket, 'list-panes', '-a', '-F', fmt)
     sessions = {}
-    for line in layout.splitlines():
-        sid, wid, pane, window_index, pane_index, view = line.split()
+    for line in layout.split('\n'):
+        if not line:
+            continue
+        sid, wid, pane, wi, pi, view, name, window, program, path, dead, active = line.split('\t')
         if view == '1':
             continue
         if sid not in sessions:
-            name = field(socket, sid, '#{session_name}')
             sessions[sid] = dict(id=sid, name=name, panes=[])
-        sessions[sid]['panes'].append([wid, pane, int(window_index), int(pane_index)])
+        sessions[sid]['panes'].append([wid, pane, int(wi), int(pi), window, program,
+                                       path, dead == '1', active == '1'])
     return list(sessions.values())
 
 

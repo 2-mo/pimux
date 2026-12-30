@@ -187,7 +187,7 @@ class Dashboard:
                 arrow = '▾' if opened else '▸'
                 rows.append(((hid, sid, '', ''), f'  {arrow} {safe_text(session["name"])}  {sid}'))
                 if opened:
-                    for wid, pane, window_index, pane_index in session['panes']:
+                    for wid, pane, window_index, pane_index, *_ in session['panes']:
                         label = tr('Window', '窗口') + f' {window_index} · ' + tr('Pane', '分屏') + f' {pane_index}  {pane}'
                         rows.append(((hid, sid, wid, pane), '      ' + label))
         return rows

@@ -257,3 +257,90 @@ def test_dashboard_empty_inventory_does_not_connect_or_create(tmp_path, monkeypa
         assert on_key('q')
     monkeypatch.setattr(workspaces_ui, 'run_screen', screen)
     assert manage([], [tmp_path / 'missing-ssh-config']) == 0
+
+
+def test_workspace_snapshot_uses_only_verified_master_and_bound_account(tmp_path, monkeypatch):
+    import workspace_connection
+    host = entry(tmp_path)
+    link = workspace_connection.Workspace(host)
+    link.identity = [host['node_id'], 'fixture', 1000]
+    link.root = tmp_path
+    link.socket = str(tmp_path / 'test.sock')
+    (tmp_path / 'hop-0.log').touch()
+    link.process = type('Master', (), {'poll': lambda self: None})()
+    uid = 1000
+
+    async def request(args, payload, timeout, *, cancel):
+        assert args[args.index('-S') + 1] == link.socket
+        assert 'ProxyCommand=/usr/bin/false' in args and 'BatchMode=yes' in args
+        assert args[-1] == hosts.REMOTE_COMMAND and '-T' in args
+        length, frame = payload.split(b'\n', 1)
+        query = json.loads(frame[int(length):])
+        assert query['resources_only'] and query['socket'] == 'pimux'
+        data = snapshot(host, query['request_id'])
+        data['account']['uid'] = uid
+        return 0, host_snapshot.frame(data), b''
+
+    monkeypatch.setattr(workspace_connection, 'exchange', request)
+    assert link.resources()['resources']['data']['memory_total_kib'] == 10
+    uid = 2000
+    with pytest.raises(ValueError, match='login changed'):
+        link.resources()
+
+
+def test_resources_skip_unneeded_tmux_and_network_reads(monkeypatch):
+    def unexpected(*args):
+        pytest.fail('resource-only snapshot queried unrelated data')
+    monkeypatch.setattr(host_snapshot, 'sessions', unexpected)
+    monkeypatch.setattr(host_snapshot, 'network', unexpected)
+    monkeypatch.setattr(host_snapshot, 'resources', lambda: {'load': [.1, .2, .3]})
+    monkeypatch.setattr(host_snapshot, 'gpu', lambda: [])
+    caps = host_snapshot.collect('pimux', resources_only=True)
+    assert caps['sessions']['reason'] == caps['network']['reason'] == 'not_requested'
+    assert caps['resources']['data']['load'] == [.1, .2, .3]
+
+
+def test_cancelling_background_request_reaps_lingering_child(tmp_path):
+    import threading
+    pidfile = tmp_path / 'pid'
+    cancel = threading.Event()
+    child = 'import os,sys,time; open(sys.argv[1],"w").write(str(os.getpid())); time.sleep(30)'
+
+    async def run():
+        task = asyncio.create_task(hosts.exchange([sys.executable, '-c', child, str(pidfile)],
+                                                  b'', 30, cancel=cancel))
+
+        async def interrupt():
+            while not pidfile.exists() or not pidfile.read_text():
+                await asyncio.sleep(.01)
+            cancel.set()
+            with pytest.raises(ConnectionAbortedError):
+                await task
+        await asyncio.wait_for(interrupt(), 5)
+    asyncio.run(run())
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pidfile.read_text()), 0)
+
+
+def test_remote_session_tree_is_one_read_and_checks_metadata(monkeypatch):
+    import remote_workspace
+    from workspace_connection import read_tree
+    records = []
+    for index in range(50):
+        records.append(f'${index}\t@{index}\t%{index}\t0\t0\t0\t实验 {index}\ttrain\tpython\t/data/set {index}\t0\t1')
+    calls = []
+
+    def fake_tmux(socket, *args):
+        calls.append((socket, *args))
+        return '\n'.join(records)
+
+    monkeypatch.setattr(remote_workspace, 'tmux', fake_tmux)
+    rows = remote_workspace.session_tree('pimux')
+    assert len(rows) == 50 and len(calls) == 1 and calls[0][:3] == ('pimux', 'list-panes', '-a')
+    data = dict(identity=['a' * 32, 'me', 10], instance=['a' * 36, 123, 456], sessions=rows)
+    assert read_tree(data)['sessions'][-1]['panes'][0][4:] == ['train', 'python', '/data/set 49', False, True]
+    for index, invalid in [(0, '1'), (4, '\0'), (6, []), (7, 1)]:
+        malformed = copy.deepcopy(data)
+        malformed['sessions'][0]['panes'][0][index] = invalid
+        with pytest.raises(ValueError):
+            read_tree(malformed)

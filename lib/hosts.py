@@ -220,7 +220,7 @@ def ssh_command(host):
     return argv + ['-p', str(host['port']), '-l', host['user'], '--', host['address'], REMOTE_COMMAND]
 
 
-async def exchange(argv, payload, timeout, env=None):
+async def exchange(argv, payload, timeout, env=None, *, cancel=None):
     # Own OS pipe descriptors directly. Closing them after kill cannot depend
     # on asyncio StreamReader flow control or a child keeping a pipe open.
     process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -235,6 +235,8 @@ async def exchange(argv, payload, timeout, env=None):
     deadline = time.monotonic() + timeout
     try:
         while selector.get_map() or process.poll() is None:
+            if cancel is not None and cancel.is_set():
+                raise ConnectionAbortedError('Request cancelled')
             if time.monotonic() >= deadline: raise TimeoutError('Host snapshot deadline exceeded')
             for key, event in selector.select(0):
                 if event == selectors.EVENT_WRITE:
@@ -267,17 +269,23 @@ async def exchange(argv, payload, timeout, env=None):
         except subprocess.TimeoutExpired: pass
 
 
+def snapshot_request(host, public_fingerprint=None, *, resources_only=False):
+    nonce = uuid.uuid4().hex
+    code = Path(__file__).with_name('host_snapshot.py').read_bytes()
+    request_data = dict(version=1, request_id=nonce, host_id=host['host_id'], socket=host['socket'])
+    if public_fingerprint: request_data['public_fingerprint'] = public_fingerprint
+    if resources_only: request_data['resources_only'] = True
+    request = json.dumps(request_data).encode()
+    payload = str(len(code)).encode() + b'\n' + code + request
+    return nonce, payload
+
+
 async def fetch_host(host, public_fingerprint=None, tty=None):
     import access_identity
     from access_transport import connection, accepted_public_key
     result = dict(host_id=host['host_id'], name=host['name'], address=host.get('address', host.get('alias')),
                   status='connected', reason='', snapshot=None, host_key=None)
-    nonce = uuid.uuid4().hex
-    code = Path(__file__).with_name('host_snapshot.py').read_bytes()
-    request_data = dict(version=1, request_id=nonce, host_id=host['host_id'], socket=host['socket'])
-    if public_fingerprint: request_data['public_fingerprint'] = public_fingerprint
-    request = json.dumps(request_data).encode()
-    payload = str(len(code)).encode() + b'\n' + code + request
+    nonce, payload = snapshot_request(host, public_fingerprint)
     try:
         choice = access_identity.load(host)
         with connection(host, tty=tty if choice else None,

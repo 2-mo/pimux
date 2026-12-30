@@ -117,9 +117,12 @@ def gpu():
     return rows
 
 
-def collect(server):
+def collect(server, *, resources_only=False):
     result = {}
     for name, function in [('sessions', lambda: sessions(server)), ('resources', resources), ('network', network), ('gpu', gpu)]:
+        if resources_only and name not in ('gpu', 'resources'):
+            result[name] = dict(status='unavailable', reason='not_requested', data=None)
+            continue
         try:
             result[name] = dict(status='available', reason='', data=function())
         except CapabilityError as error:
@@ -181,7 +184,8 @@ def main():
     signal.alarm(12)
     request = json.loads(sys.stdin.buffer.read(4097))
     fields = {'version', 'request_id', 'host_id', 'socket'}
-    if (set(request) not in (fields, fields | {'public_fingerprint'}) or request['version'] != 1
+    if (set(request) not in (fields, fields | {'public_fingerprint'}, fields | {'resources_only'})
+            or request.get('resources_only', True) is not True or request['version'] != 1
             or not re.fullmatch('[a-f0-9]{32}', request['request_id'])
             or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,63}', request['host_id'])
             or not re.fullmatch('[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}', request['socket'])):
@@ -189,7 +193,7 @@ def main():
     if sys.platform != 'linux': raise ValueError('Linux collector required')
     node = Path('/etc/machine-id').read_text().strip()
     if not re.fullmatch('[a-f0-9]{32}', node): raise ValueError('stable machine-id unavailable')
-    caps = collect(request['socket'])
+    caps = collect(request['socket'], resources_only=request.get('resources_only', False))
     if 'public_fingerprint' in request:
         fingerprint = request['public_fingerprint']
         if not isinstance(fingerprint, str) or not re.fullmatch(r'SHA256:[A-Za-z0-9+/]{43}', fingerprint): raise ValueError('public fingerprint')

@@ -13,7 +13,7 @@ import time
 
 import access_identity
 from access_transport import accepted_public_key, connection, terminal_state, verified_host_key
-from hosts import exchange, literal, safe_text, strict_json
+from hosts import REMOTE_COMMAND, decode_snapshot, exchange, literal, safe_text, snapshot_request, strict_json
 
 REMOTE = Path(__file__).with_name('remote_workspace.py')
 
@@ -35,14 +35,21 @@ def read_tree(data):
         raise ValueError('Invalid session list')
     seen = set()
     for row in rows:
+        if not isinstance(row, dict) or set(row) != {'id', 'name', 'panes'}:
+            raise ValueError('Invalid session fields')
         sid = row['id']
         if (not re.fullmatch(r'\$[0-9]+', sid) or sid in seen or not literal(row['name'])
                 or not isinstance(row['panes'], list)):
             raise ValueError('Invalid session')
         seen.add(sid)
         panes = set()
-        for wid, pane, window_index, pane_index in row['panes']:
+        for item in row['panes']:
+            if not isinstance(item, list) or len(item) != 9:
+                raise ValueError('Invalid pane fields')
+            wid, pane, window_index, pane_index, window, program, path, dead, active = item
             if (not re.fullmatch('@[0-9]+', wid) or not re.fullmatch('%[0-9]+', pane) or pane in panes
+                    or not all(literal(text) for text in (window, program, path))
+                    or type(dead) != bool or type(active) != bool
                     or any(type(index) != int or index < 0 for index in (window_index, pane_index))):
                 raise ValueError('Invalid pane')
             panes.add(pane)
@@ -122,25 +129,16 @@ class Workspace:
             self.process = None
         self.stack.close()
 
-    def run(self, operation, *, instance=None, target=None, **values):
+    def _command(self, remote, *, interactive=False):
         if not self.process or self.process.poll() is not None:
             raise ConnectionError('Disconnected. Reconnect and check the session list.')
-        request = dict(operation=operation, socket=self.host['socket'], identity=self.identity,
-                       instance=instance, target=target, **values)
-        remote = shlex.join(['python3', '-I', '-S', '-B', '-c', REMOTE.read_text(), json.dumps(request)])
         # A multiplex client normally opens a fresh connection if its socket
         # disappears. Explicitly disable that fallback for every operation.
-        interactive = operation == 'attach'
-        args = ['/usr/bin/ssh', '-F', '/dev/null', '-S', self.socket, '-o', 'ProxyCommand=/usr/bin/false',
+        return ['/usr/bin/ssh', '-F', '/dev/null', '-S', self.socket, '-o', 'ProxyCommand=/usr/bin/false',
                 '-o', 'BatchMode=yes', '-o', 'EscapeChar=none', '-tt' if interactive else '-T',
                 '--', 'pimux-workspace', remote]
-        if interactive:
-            if not sys.stdin.isatty() or not sys.stdout.isatty():
-                raise ValueError('Interactive attachment requires a terminal')
-            code = subprocess.call(args)
-            if code:
-                raise ConnectionError('Attachment ended with SSH/tmux status ' + str(code))
-            return
+
+    def _read(self, args, payload, cancel):
         # Only the initial handshake is needed after the host has been bound.
         # Long-lived masters still log channel opens; keep their private log bounded.
         log = self.root / 'hop-0.log'
@@ -148,17 +146,43 @@ class Workspace:
             with log.open('wb'):
                 pass
         try:
-            code, out, err = asyncio.run(exchange(args, b'', self.host['timeout'] + 5))
+            code, out, err = asyncio.run(exchange(args, payload, self.host['timeout'] + 5, cancel=cancel))
         except (TimeoutError, OSError) as error:
             raise ConnectionError('Remote request interrupted. Refresh before repeating an action.') from error
         if code:
             raise ValueError(safe_text(err.decode(errors='replace').strip()[-500:])
                              or 'Remote request failed. Refresh to check its outcome.')
-        return strict_json(out)
+        return out
 
-    def refresh(self):
+    def resources(self, cancel=None):
+        """A read-only channel on the already verified master, never a second login."""
+        if not self.identity:
+            raise ConnectionError('Connect to the workspace first')
+        nonce, payload = snapshot_request(self.host, resources_only=True)
+        out = self._read(self._command(REMOTE_COMMAND), payload, cancel)
+        data = decode_snapshot(out, self.host, nonce)
+        if [data['node_id'], data['account']['name'], data['account']['uid']] != self.identity:
+            raise ValueError('Remote machine or login changed')
+        return data['capabilities']
+
+    def run(self, operation, *, instance=None, target=None, cancel=None, **values):
+        request = dict(operation=operation, socket=self.host['socket'], identity=self.identity,
+                       instance=instance, target=target, **values)
+        remote = shlex.join(['python3', '-I', '-S', '-B', '-c', REMOTE.read_text(), json.dumps(request)])
+        interactive = operation == 'attach'
+        args = self._command(remote, interactive=interactive)
+        if interactive:
+            if not sys.stdin.isatty() or not sys.stdout.isatty():
+                raise ValueError('Interactive attachment requires a terminal')
+            code = subprocess.call(args)
+            if code:
+                raise ConnectionError('Attachment ended with SSH/tmux status ' + str(code))
+            return
+        return strict_json(self._read(args, b'', cancel))
+
+    def refresh(self, cancel=None):
         try:
-            tree = read_tree(self.run('list'))
+            tree = read_tree(self.run('list', cancel=cancel))
             if self.identity is not None and tree['identity'] != self.identity:
                 raise ValueError('Remote machine or login changed')
             return tree
