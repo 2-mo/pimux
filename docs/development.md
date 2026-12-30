@@ -19,3 +19,22 @@ The macOS job builds pinned Bash/tmux into a removable directory and runs the te
 When changing interactions, select the relevant keyboard, mouse or client-targeting regressions. Avoid assertions about incidental help text, exact rendered rows or version-dependent native formatting; verify the operation and its target instead.
 
 These tools require Docker for development checks; the installed `pimux` command uses its normal terminal dependencies.
+
+## Website and translated guides
+
+`site/build.py` generates both languages from the Markdown in `docs/`. Keep the English and `.zh-CN.md` pages paired. Register new routes in `site/layout.py` and update the page inventory tests. Code examples, links, section anchors and local search use the same documents. HTML in Markdown is disabled. Each terminal example calls the real dashboard renderer with a temporary home, synthetic hosts and sample readings.
+
+```sh
+uv run --locked python site/build.py --update-readme
+node --check site/assets/app.js
+bash scripts/check.sh tests/test_site.py::test_page_links_assets_and_search_targets -q
+```
+
+Use `--update-readme` after changing the terminal design to refresh both checked-in SVGs. For a local preview at the GitHub Pages project path, build into a separate preview directory.
+
+```sh
+uv run --locked python site/build.py --out dist/preview/pimux
+python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/preview
+```
+
+Visit [English](http://127.0.0.1:8000/pimux/) and [简体中文](http://127.0.0.1:8000/pimux/zh/). Check narrow screens, the keyboard-controlled preview, copy buttons, language links and `/` search. The website check builds a read-only preview artifact for pull requests, including documentation-only updates. Only the main-branch publishing workflow can deploy that run's freshly built artifact to GitHub Pages.

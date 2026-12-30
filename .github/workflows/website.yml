@@ -1,0 +1,26 @@
+name: Website
+on:
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.11.29'
+      - name: Check guides, links, search results and terminal previews
+        run: |
+          node --check site/assets/app.js
+          uv run --locked python -m pytest tests/test_site.py -q
+      - name: Build both languages
+        run: uv run --locked python site/build.py
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/pages

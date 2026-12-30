@@ -1,0 +1,28 @@
+name: Publish PiMux
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pimux-pages
+  cancel-in-progress: false
+jobs:
+  website:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/website.yml
+  deploy:
+    needs: website
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Publish the verified site
+        id: deployment
+        uses: actions/deploy-pages@v4
