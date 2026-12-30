@@ -113,7 +113,7 @@ manager() (
         (( nav_offset <= i )) || nav_offset=$i
     }
     manager_render() {
-        local index page_size opened=''
+        local index page_size opened='' prior_selected=$selected prior_offset=$offset prior_focus=$nav_focus
         for index in "${!expanded[@]}"; do
             [[ ${expanded[$index]} != 1 ]] || opened+=" $index"
         done
@@ -129,6 +129,10 @@ manager() (
             printf '\n'
         } >&"$ui_in"
         read -r -u "$ui_out" count selected offset nav_focus server_pid page_size || return 1
+        if [[ $count == resize ]]; then
+            cols=$selected; rows=$offset; selected=$prior_selected; offset=$prior_offset; nav_focus=$prior_focus
+            return 0
+        fi
         roots=(); windows=(); panes=(); pane_indices=()
         for ((index=offset; index<offset+page_size; index++)); do
             IFS='|' read -r -u "$ui_out" "roots[$index]" "windows[$index]" "panes[$index]" "pane_indices[$index]" || return 1
@@ -170,13 +174,14 @@ manager() (
     done
     (( ${#nav_ids[@]} )) || return 1
     enter_manager
+    read -r rows cols < <(stty size)
     while :; do
         load_language
-        read -r rows cols < <(stty size)
         visible=$((rows > 8 ? rows - 8 : 1))
         sidebar_width=0; (( cols < 80 )) || sidebar_width=24
         manager_navigation
         manager_render
+        [[ $count != resize ]] || continue
         error=''
         key=''
         resized=false
@@ -313,7 +318,7 @@ manager() (
         case $key in
             ''|a|d|p|x)
                 if (( count > 0 )) && ! manager_check_target; then
-                    error=$(tr_ui '目标已改变，请重新选择。')
+                    repaint=true; error=$(tr_ui '目标已改变，请重新选择。')
                     continue
                 fi ;;
         esac
@@ -337,7 +342,7 @@ manager() (
                 elif [[ $key == e ]]; then manager_view environment_ui "${context[@]}"
                 else manager_view proxy_ui "${context[@]}"; fi
                 ;;
-            b) manager_view hosts manage ;;
+            b) PIMUX_RETURN_LOCAL=1 manager_view hosts manage ;;
             g) manager_view gpu ;;
             f) manager_view disk ;;
             t) manager_view ports ;;

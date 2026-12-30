@@ -13,7 +13,7 @@ from rich.cells import cell_len
 from rich.table import Column, Table
 from rich.text import Text
 
-from gpu_ui import TITLE_STYLE, console, input_field, key_hints, screen, tr
+from gpu_ui import ScreenPainter, TITLE_STYLE, console, input_field, key_hints, screen, tr
 from inspect_ui import text
 from session_index import snapshot
 from navigation import entries as navigation_entries, row as navigation_row
@@ -259,26 +259,19 @@ def session_rows(sessions, pins, expanded, query, searching):
     return result
 
 
-class FramePainter:
-    """Do a full paint only at entry, on resize or after leaving the screen."""
-    def __init__(self):
-        self.size = None
-        self.lines = []
+class FramePainter(ScreenPainter):
+    """Reuse a single tmux read during a burst of navigation or typing.
 
-    def paint(self, frame, width, height, focus):
-        lines = frame.split("\n")
-        if self.size != (width, height) or len(lines) != len(self.lines) or len(lines) < 2:
-            output = "\033[H\033[2J" + frame
-        else:
-            # Keep the title, search and focused row together. Use absolute
-            # positions for other changed lines so SSH needn't resend the tree.
-            output = "\033[H" + lines[0] + "\n\033[2K" + lines[1]
-            for index in range(2, len(lines)):
-                if index == focus or lines[index] != self.lines[index]:
-                    output += f"\033[{index + 1};1H\033[2K" + lines[index]
-        self.size, self.lines = (width, height), lines
-        sys.stdout.write(output)
-        sys.stdout.flush()
+    Reread on explicit refresh, any screen transition, or after 60 ms.
+    Actions always revalidate IDs directly with the server in the launcher.
+    """
+    sampled = None
+
+    def panes(self, binary, socket):
+        if self.sampled is None or time.monotonic() - self.sampled >= .06:
+            self.index = snapshot(binary, socket)
+            self.sampled = time.monotonic()
+        return self.index
 
 
 def draw_frame(request, binary, socket, pins, control, painter):
@@ -288,7 +281,7 @@ def draw_frame(request, binary, socket, pins, control, painter):
     width, height, selected, offset, visible = map(int, (width, height, selected, offset, visible))
     navigation = [(node[1:], node[0] == "1") for node in nodes]
     try:
-        server, sessions = snapshot(binary, socket)
+        server, sessions = painter.panes(binary, socket)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
         server, sessions = None, {}
         error = tr("Could not read sessions. Press r to refresh or run pimux doctor.",
@@ -330,6 +323,13 @@ def main(binary, socket, pins):
                 painter = FramePainter()
                 continue
             request = line.rstrip(b"\n").decode(errors="replace").split("\0")
+            try:
+                cols, rows = os.get_terminal_size(sys.stdout.fileno())
+            except OSError:
+                cols = rows = 0
+            if cols and rows and request[1:3] != [str(cols), str(rows)]:
+                print("resize", cols, rows, file=control, flush=True)
+                continue
             draw_frame(request, binary, socket, pins, control, painter)
     return 0
 

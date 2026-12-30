@@ -280,12 +280,12 @@ def snapshot_request(host, public_fingerprint=None, *, resources_only=False):
     return nonce, payload
 
 
-async def fetch_host(host, public_fingerprint=None, tty=None):
+async def fetch_host(host, public_fingerprint=None, tty=None, *, resources_only=False):
     import access_identity
     from access_transport import connection, accepted_public_key
     result = dict(host_id=host['host_id'], name=host['name'], address=host.get('address', host.get('alias')),
                   status='connected', reason='', snapshot=None, host_key=None)
-    nonce, payload = snapshot_request(host, public_fingerprint)
+    nonce, payload = snapshot_request(host, public_fingerprint, resources_only=resources_only)
     try:
         choice = access_identity.load(host)
         with connection(host, tty=tty if choice else None,
@@ -397,7 +397,8 @@ def main(argv=None):
     add.add_argument('--port', type=int, default=22)
     add.add_argument('--socket', default='pimux')
     add.add_argument('--timeout', type=float, default=10)
-    sub.add_parser('manage', help='Open the interactive multi-server tmux manager')
+    manager = sub.add_parser('manage', help='Open the interactive multi-server tmux manager')
+    manager.add_argument('--latency', action='store_true', help='Time visible direct TCP endpoints on request. No SSH login.')
     sub.add_parser('list', help='List configured hosts without connecting')
     discovery = sub.add_parser('discover', help='Read VS Code/OpenSSH aliases without executing commands or connecting')
     discovery.add_argument('--settings', type=Path, action='append', help='Explicit VS Code settings/profile path')
@@ -436,7 +437,7 @@ def main(argv=None):
         rows = read_config(args.config)
         if args.command == 'manage':
             from workspaces_ui import manage
-            return manage(rows, args.ssh_config)
+            return manage(rows, args.ssh_config, latency=args.latency)
         if args.command == 'list':
             for row in rows: print('[' + row['host_id'] + '] ' + safe_text(row['name']) + ' · ' + safe_text(row.get('address', row.get('alias'))) + ' · not queried')
             return 0

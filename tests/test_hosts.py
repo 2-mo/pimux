@@ -344,3 +344,178 @@ def test_remote_session_tree_is_one_read_and_checks_metadata(monkeypatch):
         malformed['sessions'][0]['panes'][0][index] = invalid
         with pytest.raises(ValueError):
             read_tree(malformed)
+
+
+def display_picker(view, width=108, height=20):
+    from rich.console import Console
+    console = Console(width=width, height=height, color_system=None, highlight=False)
+    with console.capture() as output:
+        console.print(view.render(width, height))
+    return output.get()
+
+
+def picker(tmp_path):
+    from workspaces_ui import Dashboard
+    rows = [entry(tmp_path, hid) for hid in ('alpha', 'beta', 'gamma')]
+    view = Dashboard(rows, [])
+    sessions = [
+        dict(id='$0', name='common', panes=[['@0', '%0', 0, 0, 'run', 'bash', '/tmp', False, True]]),
+        dict(id='$1', name='实验', panes=[
+            ['@4', '%3', 0, 0, 'train', 'python', '/work/model v2', False, True],
+            ['@4', '%4', 0, 1, 'train', 'tail', '/work/monitor/logs', False, False],
+        ]),
+    ]
+    for hid in ('alpha', 'beta'):
+        tree = dict(instance=['a' * 36, 123, 456], identity=['a' * 32, hid, 1000], sessions=sessions)
+        view.deliver_tree(hid, tree)
+    return view
+
+
+def test_dashboard_search_scope_restoration_and_pane_targets(tmp_path):
+    view = picker(tmp_path)
+    try:
+        assert view.selected == ('alpha', '', '', '')
+        for key in '/BETA 127.0':
+            view.on_key(key)
+        assert [row.key[0] for row in view.rows()] == ['beta']
+        assert not view.on_key('KEY_ENTER')
+        origin = ('beta', '$0', '', '')
+        assert view.selected == origin and view.query == ''
+        for key in '/实验 LOGS tail':
+            view.on_key(key)
+        assert view.selected == ('beta', '$1', '@4', '%4')
+        assert 'monitor/logs' in display_picker(view)
+        assert view.on_key('KEY_ENTER')
+        assert view.pending == ('attach', view.selected, view.trees['beta']['instance'])
+        view.pending = None
+        view.on_key('KEY_ESCAPE')
+        assert view.selected == origin
+        for key in '/nothing':
+            view.on_key(key)
+        assert not view.on_key('KEY_ENTER') and view.pending is None
+        assert 'No match' in display_picker(view)
+        view.on_key('KEY_ESCAPE')
+        view.on_key('KEY_DOWN')
+        view.on_key('KEY_LEFT')
+        assert view.selected == ('beta', '', '', '')
+        view.on_key('KEY_UP')
+        view.on_key('KEY_ENTER')
+        assert view.selected == ('alpha', '$0', '', '')
+        for key in ('KEY_LEFT', 'KEY_DOWN', 'KEY_ENTER'):
+            view.on_key(key)
+        assert view.selected == ('beta', '$1', '', '')
+    finally:
+        view.close()
+
+
+def test_pinned_servers_survive_multiple_open_pickers_and_remain_local(tmp_path):
+    first, second = picker(tmp_path), picker(tmp_path)
+    try:
+        first.on_key('j')
+        first.on_key('p')
+        assert first.rows()[0].key == first.selected == ('beta', '', '', '')
+        second.on_key('KEY_END')
+        second.on_key('p')
+        assert second.preferences.pinned == ['gamma', 'beta']
+        assert second.preferences.pins.stat().st_mode & 0o777 == 0o600
+        first.on_key('p')
+        assert first.preferences.pinned == ['gamma']
+        assert not first.preferences.last.exists()
+        assert not first.jobs and not second.jobs
+    finally:
+        first.close()
+        second.close()
+
+
+@pytest.mark.parametrize('width', [43, 80, 84, 122])
+def test_dashboard_mouse_keyboard_and_confirmation_fit_both_layouts(tmp_path, width):
+    from rich.cells import cell_len
+    view = picker(tmp_path)
+
+    def mouse(x, y):
+        return type('Mouse', (), {'name': 'MOUSE_LEFT', 'mouse_xy': (x, y)})()
+
+    try:
+        assert 'Remote servers' in display_picker(view, width, 13)
+        assert not view.on_key(mouse(7, 4))
+        assert view.selected == ('beta', '$0', '', '')
+        display_picker(view, width, 13)
+        # Right-hand side at wide widths, single column otherwise.
+        start = min(width // 3, 36) + 3 if width >= 84 else 0
+        assert not view.on_key(mouse(start + 2, 4))
+        assert ('beta', '$1') in view.expanded
+        text = display_picker(view, width, 13)
+        assert 'Pane 1' in text
+        assert view.on_key(mouse(start + 7, 6))
+        assert view.pending[1] == ('beta', '$1', '@4', '%4')
+        view.pending = None
+        view.on_key('KEY_LEFT')
+        view.on_key('x')
+        lines = display_picker(view, width, 9).splitlines()
+        assert len(lines) == 9 and all(cell_len(line) <= width for line in lines)
+        assert '$1' in lines[-2] and 'beta / pimux' in lines[-2] and '实验' in lines[-2]
+        assert 'confirm close' in lines[-1]
+        assert not view.on_key(mouse(0, 0)) and not view.prompt
+        assert view.pending is None
+    finally:
+        view.close()
+
+
+def test_picker_is_silent_until_an_explicit_timing_request(tmp_path, monkeypatch):
+    import workspaces_ui
+    measured = []
+
+    def measure(host, cancel):
+        measured.append(host['host_id'])
+        return 'ok', 5, time.time()
+
+    monkeypatch.setattr(workspaces_ui, 'probe', measure)
+    view = picker(tmp_path)
+    view.trees.clear()
+    try:
+        display_picker(view)
+        for key in ('j', 'k', 'KEY_END', '?', 'q'):
+            view.on_key(key)
+            display_picker(view)
+            assert view.refresh() is False
+        assert not view.probe_job and not measured
+        view.on_key('t')
+        view.probe_job[1].result(timeout=2)
+        assert view.refresh() and measured == ['gamma']
+        assert '5 ms' in display_picker(view)
+        assert view.refresh() is False
+    finally:
+        view.close()
+
+
+def test_opt_in_timing_reuses_cache_and_skips_proxyjump(tmp_path, monkeypatch):
+    import host_latency
+    from ssh_discovery import profile
+    cfg = tmp_path / 'ssh config'
+    cfg.write_text('Host gpu\n  HostName example.invalid\n  ProxyJump gateway\n')
+    host = profile('gpu', cfg)
+    assert host_latency.probe(host)[:2] == ('proxy', None)
+    monkeypatch.setattr(host_latency, 'measure', lambda *args: pytest.fail('measured again'))
+    assert host_latency.probe(host)[:2] == ('proxy', None)
+    assert host_latency.probe(entry(tmp_path))[:2] == ('pending', None)
+
+
+def test_dashboard_cached_resources_keep_exact_pane_and_do_not_show_zero_for_unknown(tmp_path):
+    view = picker(tmp_path)
+    try:
+        for key in ('KEY_ENTER', 'KEY_DOWN', 'KEY_RIGHT', 'KEY_DOWN', 'KEY_DOWN'):
+            view.on_key(key)
+        key = view.selected
+        assert key == ('alpha', '$1', '@4', '%4')
+        caps = snapshot(entry(tmp_path))['capabilities']
+        caps['gpu']['data'] = [dict(index=2, name='GPU-X', memory_used_mib=None, memory_total_mib=12000)]
+        view.snapshots['alpha'] = time.monotonic(), caps
+        assert not view.on_key('g')
+        rendered = display_picker(view)
+        assert 'Memory unavailable' in rendered and 'GPU-X' in rendered and '0 / 12000' not in rendered
+        assert not view.resource_jobs
+        assert not view.on_key('KEY_ESCAPE') and view.selected == key
+        view.on_key('g')
+        assert view.on_key('KEY_ENTER') and view.pending[1] == key
+    finally:
+        view.close()

@@ -116,7 +116,49 @@ def terminal_input():
             term._dec_mode_set_disabled(1000, 1006)
 
 
-def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None):
+class ScreenPainter:
+    """Do a full paint only at entry, on resize or after leaving the screen."""
+    def __init__(self):
+        self.size = None
+        self.lines = []
+
+    def paint(self, frame, width, height, focus=None):
+        lines = frame.split("\n")
+        if self.size != (width, height) or len(lines) != len(self.lines) or len(lines) < 2:
+            output = "\033[H\033[2J" + frame
+        else:
+            # Keep the title, search and focused row together. Use absolute
+            # positions for other changed lines so SSH needn't resend the tree.
+            output = "\033[H" + lines[0] + "\n\033[2K" + lines[1]
+            for index in range(2, len(lines)):
+                if index == focus or lines[index] != self.lines[index]:
+                    output += f"\033[{index + 1};1H\033[2K" + lines[index]
+        self.size, self.lines = (width, height), lines
+        sys.stdout.write(output)
+        sys.stdout.flush()
+
+
+@contextmanager
+def display_screen(partial):
+    if not partial:
+        with Live(console=console, screen=True, auto_refresh=False,
+                  redirect_stdout=False, redirect_stderr=False) as live:
+            yield lambda body, size, full: live.update(body, refresh=True)
+        return
+    painter = ScreenPainter()
+
+    def update(body, size, full):
+        if full:
+            painter.size = None
+        with console.capture() as capture:
+            console.print(body, width=size[0], end="")
+        painter.paint(capture.get().rstrip("\n"), *size)
+
+    with console.screen():
+        yield update
+
+
+def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None, partial=False):
     refresh()
     if not console.is_terminal or not sys.stdin.isatty():
         console.print(render(console.width, console.height))
@@ -129,12 +171,9 @@ def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None):
 
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        with terminal_input() as term, Live(
-            console=console, screen=True, auto_refresh=False,
-            redirect_stdout=False, redirect_stderr=False,
-        ) as live:
+        with terminal_input() as term, display_screen(partial) as paint:
             size = (console.width, console.height)
-            live.update(render(*size), refresh=True)
+            paint(render(*size), size, True)
             due = time.monotonic() + interval
             while True:
                 key = term.inkey(timeout=min(0.2, max(0, due - time.monotonic())), esc_delay=0.05)
@@ -150,13 +189,14 @@ def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None):
                         due = time.monotonic() + interval
                     changed = True
                 if time.monotonic() >= due:
-                    refresh()
+                    # A polled view may have nothing new to paint. Keep
+                    # traditional refresh callbacks (returning None) working.
+                    changed = refresh() is not False or changed
                     due = time.monotonic() + interval
-                    changed = True
                 new_size = (console.width, console.height)
                 if changed or new_size != size:
                     size = new_size
-                    live.update(render(*size), refresh=True)
+                    paint(render(*size), size, bool(key and name == "\x0c"))
     except KeyboardInterrupt:
         return 0
     finally:

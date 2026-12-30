@@ -499,3 +499,35 @@ def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, t
                         'tmux', '-L', 'pimux', 'kill-session', '-t', '=dashboard-test'], capture_output=True)
         os.close(master)
         os.close(slave)
+
+
+def test_two_connected_servers_do_not_share_or_block_channels(endpoints):
+    from workspaces_ui import Dashboard
+    manifest, mode, _ = endpoints
+    view = Dashboard(manifest['hosts'], [])
+    processes = {}
+    try:
+        for hid in ('alpha', 'beta'):
+            view.select_server(hid)
+            assert view.on_key('KEY_ENTER')
+            view.execute(None)
+            assert view.selected == (hid, '$0', '', '')
+            processes[hid] = view.links[hid].process
+        assert len({p.pid for p in processes.values()}) == 2
+        mode('timeout')
+        assert not view.on_key('g')
+        blocked = view.resource_jobs['beta']
+        assert not view.on_key('KEY_ESCAPE')
+        for key in ('KEY_LEFT', 'KEY_UP', 'KEY_ENTER', 'g'):
+            assert not view.on_key(key)
+        view.resource_jobs['alpha'].result(timeout=5)
+        view.refresh()
+        assert view.selected == ('alpha', '$0', '', '') and 'alpha' in view.snapshots
+        assert not blocked.done() and 'beta' not in view.snapshots
+        for hid, process in processes.items():
+            assert view.links[hid].process is process and process.poll() is None
+    finally:
+        start = time.monotonic()
+        view.close()
+        assert time.monotonic() - start < 4
+        assert all(process.poll() is not None for process in processes.values())
