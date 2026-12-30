@@ -335,6 +335,25 @@ def test_unreachable_listener_is_bounded_and_keeps_the_healthy_snapshot(endpoint
     assert rows[1]['status'] in {'ssh_error', 'timeout'} and rows[1]['snapshot'] is None
 
 
+def test_workspace_keeps_its_verified_connection_through_a_short_stall(endpoints):
+    """Freeze a disposable server long enough to miss several one-second probes."""
+    manifest, _, docker = endpoints
+    beta = manifest['containers']['beta']
+    workspace = Workspace(manifest['hosts'][1])
+    try:
+        before = workspace.open()
+        master = workspace.process
+        docker('pause', beta)
+        try:
+            time.sleep(4)
+        finally:
+            docker('unpause', beta)
+        assert workspace.refresh() == before
+        assert workspace.process is master and master.poll() is None
+    finally:
+        workspace.close()
+
+
 def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
     manifest, _, docker = endpoints
     a, b = (Workspace(host) for host in manifest['hosts'])

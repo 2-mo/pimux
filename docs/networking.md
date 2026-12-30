@@ -41,7 +41,9 @@ pimux hosts --ssh-config "$HOME/.ssh/research.conf" manage
 
 ## Understand Tailscale status
 
-If `tailscale` is on PATH, route preview reads the local [Tailscale status](https://tailscale.com/docs/reference/tailscale-cli#status) as JSON. It matches only the first hop by exact Tailscale IP, MagicDNS name or unique short name. With `ProxyJump edge`, a direct path describes your connection to `edge`. It cannot tell you how the gateway reaches the GPU server. PiMux does not store the peer list or change the tailnet.
+Route preview reads the local [Tailscale status](https://tailscale.com/docs/reference/tailscale-cli#status) as JSON when the CLI is available. PiMux looks for `tailscale` on PATH first. On a Mac it can also use the [CLI bundled with the app](https://tailscale.com/docs/reference/tailscale-cli?tab=macos) in `/Applications`. PiMux sets `TAILSCALE_BE_CLI=1` for that command to keep the check in the terminal.
+
+PiMux matches only the first hop by exact Tailscale IP, MagicDNS name or unique short name. With `ProxyJump edge`, a direct path describes your connection to `edge`. It cannot tell you how the gateway reaches the GPU server. PiMux does not store the peer list or change the tailnet.
 
 | What you see | How to interpret it |
 | --- | --- |

@@ -14,6 +14,7 @@ FOCUS = 'bold #d8dce4 on #303b4e'
 ACCENT = 'bold #63c5f8'
 SUCCESS = '#9ccf9e'
 WARN = '#e5a35b'
+SNAPSHOT_TTL = 60
 
 
 def fit(text, width, *, pad=False):
@@ -244,7 +245,7 @@ def route_lines(view):
         'derp': tr('DERP relay', 'DERP 中继'), 'offline': tr('peer offline', '节点离线'),
         'idle': tr('idle · no active path', '空闲 · 当前无活跃链路'),
         'stopped': tr('local client not running', '本机客户端未运行'),
-        'not_installed': tr('CLI not on PATH', 'PATH 中没有 tailscale 命令'),
+        'not_installed': tr('CLI not found', '未找到 Tailscale 命令'),
         'ambiguous': tr('name is ambiguous', '名称有歧义'),
         'unmatched': tr('no matching peer', '未匹配到节点'),
     }
@@ -320,6 +321,8 @@ def resource_lines(view, hid, width):
         return lines
     stamp, caps = view.snapshots[hid]
     age = max(0, int(time.monotonic() - stamp))
+    if age >= SNAPSHOT_TTL:
+        lines.append(Text(tr('Stale snapshot · r to refresh', '快照已过期 · 按 r 刷新'), style=WARN))
     clock = time.strftime('%H:%M:%S', time.localtime(time.time() - age))
     label = (tr('Last successful snapshot · ', '上次成功读取 · ') if hid in view.resource_errors
              else tr('Snapshot · ', '资源快照 · '))
@@ -582,6 +585,8 @@ def overview(view, width, height):
             detail = Text(tr('Reading…', '正在读取…'), style=MUTED_STYLE)
         elif hid in view.resource_errors or hid not in view.snapshots:
             detail = Text(tr('Unavailable · g for details', '不可用 · g 查看详情'), style=WARN)
+        elif time.monotonic() - view.snapshots[hid][0] >= SNAPSHOT_TTL:
+            detail = Text(tr('Stale · r to refresh', '已过期 · 按 r 刷新'), style=WARN)
         else:
             ram, gpu = free_memory(view.snapshots[hid][1])
             detail = Text(f'RAM  {ram:>10}    GPU  {gpu:>15}', style=SUCCESS)

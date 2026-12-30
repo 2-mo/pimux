@@ -51,7 +51,7 @@ def terminal_state(tty):
 
 
 @contextlib.contextmanager
-def connection(host, tty=None, key_only=None, *, restore_terminal=True):
+def connection(host, tty=None, key_only=None, *, restore_terminal=True, workspace=False):
     hosts.validate_host(host)
     if key_only:
         value = str(key_only)
@@ -77,7 +77,7 @@ def connection(host, tty=None, key_only=None, *, restore_terminal=True):
         # Clear inherited policy inputs before setting this connection's values.
         env.pop('PIMUX_SSH_JUMP_CONFIG', None)
         if jump_config: env['PIMUX_SSH_JUMP_CONFIG'] = jump_config
-        argv = [str(wrapper), *hosts.ssh_command(selected)[1:]]
+        argv = [str(wrapper), *hosts.ssh_command(selected, workspace=workspace)[1:]]
         if tty:
             askpass = root / 'askpass'
             askpass.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' -I -S ' +

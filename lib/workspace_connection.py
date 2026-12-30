@@ -89,7 +89,7 @@ class Workspace:
         self.choice = access_identity.load(self.host)
         key = access_identity.identity(self.choice['key']) if self.choice else None
         argv, env, self.root = self.stack.enter_context(
-            connection(self.host, tty, key, restore_terminal=False))
+            connection(self.host, tty, key, restore_terminal=False, workspace=True))
         self.socket = str(self.root / 'workspace.sock')
         end = time.monotonic() + (120 if tty else self.host['timeout'])
         # The pipe closes on parent exit, so even an abruptly closed dashboard

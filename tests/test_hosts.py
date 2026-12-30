@@ -107,6 +107,19 @@ def test_ssh_boundary_does_not_import_user_configuration_or_disable_host_keys(tm
     assert 'GlobalKnownHostsFile=/dev/null' in argv
 
 
+def test_workspace_uses_less_aggressive_keepalives_without_changing_snapshot_deadlines(tmp_path):
+    from access_transport import connection
+    host = entry(tmp_path)
+    for live, interval, misses in ((False, 1, 1), (True, 5, 3)):
+        with connection(host, workspace=live) as (argv, env, _):
+            result = subprocess.run([argv[0], '-G', *argv[1:]], env=env, timeout=5,
+                                    capture_output=True, text=True, check=True)
+        options = dict(line.split(' ', 1) for line in result.stdout.splitlines() if ' ' in line)
+        assert options['serveraliveinterval'] == str(interval)
+        assert options['serveralivecountmax'] == str(misses)
+        assert options['connecttimeout'] == str(host['timeout'])
+
+
 def test_collector_reports_capabilities_separately_and_does_not_mask_permission_errors(monkeypatch):
     def query(args):
         if args[0] == 'tmux': raise host_snapshot.CapabilityError('permission_denied', 'permission_denied')
@@ -498,6 +511,66 @@ def test_opt_in_timing_reuses_cache_and_skips_proxyjump(tmp_path, monkeypatch):
     monkeypatch.setattr(host_latency, 'measure', lambda *args: pytest.fail('measured again'))
     assert host_latency.probe(host)[:2] == ('proxy', None)
     assert host_latency.probe(entry(tmp_path))[:2] == ('pending', None)
+
+
+@pytest.mark.parametrize('change', ['none', 'user', 'instance', 'socket', 'pane', 'deliberate'])
+def test_reconnect_restores_only_the_verified_cursor_without_replaying_actions(tmp_path, monkeypatch, change):
+    view = picker(tmp_path)
+    try:
+        for key in ('KEY_ENTER', 'KEY_DOWN', 'KEY_RIGHT', 'KEY_DOWN', 'KEY_DOWN'):
+            view.on_key(key)
+        focus = ('alpha', '$1', '@4', '%4')
+        assert view.selected == focus
+        tree = copy.deepcopy(view.trees['alpha'])
+        if change == 'user':
+            tree['identity'][1] = 'other'
+        if change == 'instance':
+            tree['instance'][2] += 100
+        if change == 'socket':
+            view.links['alpha'].tmux_socket = 'default'
+        if change == 'pane':
+            tree['sessions'][1]['panes'].pop()
+        view.forget_tree('alpha', None if change == 'deliberate' else 'connection lost')
+        assert view.selected == ('alpha', '', '', '') and not view.pending
+        monkeypatch.setattr(view.links['alpha'], 'open', lambda: tree)
+        monkeypatch.setattr(view.links['alpha'], 'run', lambda *a, **k: pytest.fail('No automatic action'))
+        assert view.on_key('KEY_ENTER')
+        view.execute(None)
+        assert not view.interrupted and not view.pending
+        if change == 'none':
+            assert view.selected == focus and focus in [row.key for row in view.rows()]
+            assert 'Reconnected' in display_picker(view)
+        elif change == 'deliberate':
+            assert view.selected == ('alpha', '$0', '', '')
+        else:
+            assert view.selected == ('alpha', '', '', '')
+            assert 'Previous target changed' in display_picker(view)
+    finally:
+        view.close()
+
+
+def test_open_resource_panels_mark_expiry_once_without_background_gpu_requests(tmp_path):
+    view = picker(tmp_path)
+    try:
+        caps = snapshot(entry(tmp_path))['capabilities']
+        caps['gpu']['data'] = [dict(index=0, name='card', memory_total_mib=8192, memory_used_mib=1024)]
+        for hid in view.trees:
+            view.snapshots[hid] = time.monotonic(), caps
+        assert not view.on_key('G')
+        assert display_picker(view).count('7.0 GiB') == 2
+        view.snapshots['alpha'] = time.monotonic() - 61, caps
+        assert view.refresh() and not view.refresh()
+        body = display_picker(view)
+        assert body.count('7.0 GiB') == 1 and 'Stale · r to refresh' in body
+        assert not view.on_key('q')
+        view.snapshots['alpha'] = time.monotonic(), caps
+        assert not view.on_key('g')
+        view.refresh()
+        view.snapshots['alpha'] = time.monotonic() - 61, caps
+        assert view.refresh() and not view.refresh()
+        assert 'Stale snapshot' in display_picker(view) and not view.resource_jobs
+    finally:
+        view.close()
 
 
 def test_dashboard_cached_resources_keep_exact_pane_and_do_not_show_zero_for_unknown(tmp_path):

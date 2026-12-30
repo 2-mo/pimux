@@ -1,5 +1,5 @@
 # pimux-managed: portable filesystem, locking and bounded-process primitives.
-"""Standard-library helpers; no environment or credential discovery."""
+"""Standard-library helpers for platform checks and local commands."""
 
 import ctypes
 import fcntl
@@ -8,6 +8,24 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+
+MAC_TAILSCALE = Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+
+
+def tailscale_binary():
+    """The Mac app bundles a CLI even if its shell integration is disabled."""
+    import shutil
+    command = shutil.which("tailscale")
+    if command:
+        return command
+    if sys.platform == "darwin" and MAC_TAILSCALE.is_file() and os.access(MAC_TAILSCALE, os.X_OK):
+        return str(MAC_TAILSCALE)
+    return None
+
+
+def tailscale_env():
+    # Apply only to this child. The app binary can also start the GUI.
+    return dict(os.environ, TAILSCALE_BE_CLI="1")
 
 
 def process_cwd(pid):
@@ -85,7 +103,6 @@ def diagnostics(values):
     import importlib.util
     import json
     import re
-    import shutil
     version, channel, revision, home, language, bash, binary, supported, terminfo, runtime = values
     tmux = None
     if binary:
@@ -103,7 +120,7 @@ def diagnostics(values):
                          platform=sys.platform, bash=bash, python=".".join(map(str, sys.version_info[:3])),
                          tmux=tmux, tmux_supported=supported == "true", terminfo=terminfo == "true",
                          home=home, language=language, ui=ui, ssh=Path("/usr/bin/ssh").is_file(),
-                         tailscale=bool(shutil.which("tailscale")), ready=ready)))
+                         tailscale=bool(tailscale_binary()), ready=ready)))
     return 0 if ready else 1
 
 

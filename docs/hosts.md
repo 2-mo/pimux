@@ -45,6 +45,14 @@ Two tabs can select different windows in the same session. Extra attachments use
 
 Each open host has a private authenticated SSH connection for this dashboard. While the picker is active, the selected host's session list refreshes about every five seconds and other connected hosts about every 30 seconds. `r` asks for a fresh view. Resource snapshots can be reused for 60 seconds. `g` on a disconnected host explicitly requests a one-time snapshot. Returning to the list keeps the context.
 
+The comparison hides readings after 60 seconds. Press `r` for a fresh snapshot. Leaving this page open does not continuously query the GPUs.
+
+### After a network interruption
+
+A live workspace uses [SSH keepalives](https://man.openbsd.org/ssh_config.5#ServerAliveInterval) with a five-second interval and a limit of three unanswered probes. A brief pause can clear on the existing connection. Changing networks can still break a TCP connection.
+
+If disconnected, press `Enter` on the host to reconnect. In the same picker, PiMux can highlight your previous pane after checking the machine, account, socket, tmux process and target IDs. Check the selection before pressing `Enter` to attach. A changed target requires a new selection. Closing the picker clears this cursor.
+
 PiMux verifies the host, account, server instance and tmux IDs before acting. If a reply is lost, reconnect and check the outcome before doing anything else. Writes are never automatically replayed. [Learn how to recover after sleep or a network change](troubleshooting.md).
 
 ## Use existing VS Code / SSH configuration

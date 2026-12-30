@@ -216,20 +216,48 @@ def test_network_public_lookup_bypasses_proxies_and_validates_address(monkeypatc
 
 
 def test_network_optional_tailscale_uses_only_this_devices_addresses(monkeypatch):
-    monkeypatch.setattr(network.shutil, "which", lambda name: "/usr/bin/tailscale")
-    monkeypatch.setattr(network, "read_json", lambda command: {
+    monkeypatch.setattr(network, "tailscale_binary", lambda: "/usr/bin/tailscale")
+    monkeypatch.setattr(network, "read_json", lambda command, **opts: {
         "BackendState": "Running", "Self": {"DNSName": "research.tail-demo.ts.net.", "TailscaleIPs": ["100.93.12.8"]},
         "Peer": {"other": {"TailscaleIPs": ["100.93.12.99"]}},
     })
     status = network.read_tailscale()
     assert status["name"] == "research.tail-demo.ts.net"
     assert [str(address) for address in status["addresses"]] == ["100.93.12.8"]
-    def unavailable(command):
+    def unavailable(command, **opts):
         raise RuntimeError("daemon unavailable")
     monkeypatch.setattr(network, "read_json", unavailable)
     assert network.read_tailscale() is None
-    monkeypatch.setattr(network.shutil, "which", lambda name: None)
+    monkeypatch.setattr(network, "tailscale_binary", lambda: None)
     assert network.read_tailscale() is None
+
+
+def test_tailscale_mac_bundle_and_path_use_cli_mode_only_in_the_child(tmp_path, monkeypatch):
+    import host_runtime
+    import ssh_route
+    bundled = tmp_path / "Test App.app" / "Contents/MacOS/Tailscale"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text("""#!/bin/sh
+test "$TAILSCALE_BE_CLI" = 1 && test "$*" = "status --json" || exit 1
+echo '{"BackendState":"Running","Self":{"DNSName":"local.test."},"Peer":{"id":{"Active":true,"Relay":"sea","DNSName":"lab.test."}}}'
+""")
+    bundled.chmod(0o755)
+    monkeypatch.setattr(host_runtime, "MAC_TAILSCALE", bundled)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("TAILSCALE_BE_CLI", "0")
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert host_runtime.tailscale_binary() is None
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert host_runtime.tailscale_binary() == str(bundled)
+    assert network.read_tailscale()["name"] == "local.test"
+    assert ssh_route.tailscale_status("lab", None) == "derp"
+    cli = tmp_path / "tailscale"
+    cli.symlink_to(bundled)
+    assert host_runtime.tailscale_binary() == str(cli)
+    assert ssh_route.tailscale_status("other", None) == "unmatched"
+    assert os.environ["TAILSCALE_BE_CLI"] == "0"
+    bundled.chmod(0o644)
+    assert host_runtime.tailscale_binary() is None
 
 
 def test_listener_parser_handles_ipv6_multiple_owners_and_hidden_pids():

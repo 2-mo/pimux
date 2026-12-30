@@ -41,7 +41,9 @@ pimux hosts --ssh-config "$HOME/.ssh/research.conf" manage
 
 ## 读懂 Tailscale 状态
 
-如果 PATH 中有 `tailscale` 命令，路径预览会读取本机 [Tailscale 状态](https://tailscale.com/docs/reference/tailscale-cli#status)的 JSON。只匹配第一跳的 Tailscale IP、MagicDNS 名称或唯一短名。使用 `ProxyJump edge` 时，直连只代表本机到 `edge` 的这段，跳板到 GPU 服务器的路径仍需单独确认。PiMux 不保存节点清单，也不修改组网设置。
+预览路径时，PiMux 优先使用 PATH 中的 `tailscale` 命令，读取本机 [Tailscale 状态](https://tailscale.com/docs/reference/tailscale-cli#status)的 JSON。在 Mac 上也能找到 `/Applications` 下 [Tailscale 应用自带的命令行工具](https://tailscale.com/docs/reference/tailscale-cli?tab=macos)。只为这次命令设置 `TAILSCALE_BE_CLI=1`，避免打开图形界面。
+
+PiMux 只匹配第一跳的 Tailscale IP、MagicDNS 名称或唯一短名。使用 `ProxyJump edge` 时，直连只代表本机到 `edge` 的这段，跳板到 GPU 服务器的路径仍需单独确认。PiMux 不保存节点清单，也不修改组网设置。
 
 | 屏幕提示 | 怎样理解 |
 | --- | --- |

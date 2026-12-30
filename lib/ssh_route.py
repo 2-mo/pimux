@@ -3,11 +3,11 @@
 import asyncio
 import ipaddress
 import re
-import shutil
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 import hosts
+from host_runtime import tailscale_binary, tailscale_env
 from hosts import safe_text, strict_json
 from ssh_discovery import inspected_configuration
 
@@ -123,11 +123,12 @@ def tail_peer(status, hostname):
 
 
 def tailscale_status(hostname, cancel):
-    binary = shutil.which('tailscale')
+    binary = tailscale_binary()
     if not binary:
         return 'not_installed'
     try:
-        status, out, _ = asyncio.run(hosts.exchange([binary, 'status', '--json'], b'', 2, cancel=cancel))
+        status, out, _ = asyncio.run(hosts.exchange([binary, 'status', '--json'], b'', 2,
+                                                    env=tailscale_env(), cancel=cancel))
         return 'unavailable' if status else tail_peer(strict_json(out), hostname)
     except (ValueError, OSError, RecursionError):
         return 'unavailable'

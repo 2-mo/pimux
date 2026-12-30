@@ -16,7 +16,7 @@ from hosts import fetch_host, run_operation, safe_text
 from server_list import Preferences, host_key, save_ids, server_rows, session_rows
 from ssh_discovery import discover, profile
 from workspace_connection import Workspace
-from workspace_view import render_dashboard
+from workspace_view import SNAPSHOT_TTL, render_dashboard
 
 STEPS = {'KEY_UP': -1, 'k': -1, 'KEY_DOWN': 1, 'j': 1, 'MOUSE_SCROLL_UP': -3, 'MOUSE_SCROLL_DOWN': 3}
 
@@ -25,6 +25,7 @@ class Dashboard:
     def __init__(self, hosts, notes, *, latency=False):
         self.links = {host['host_id']: Workspace(host) for host in hosts}
         self.trees, self.errors, self.last_session = {}, {}, {}
+        self.interrupted = {}
         self.expanded = set()
         self.preferences = Preferences()
         self.selected = self.preferences.initial(self.links)
@@ -42,6 +43,7 @@ class Dashboard:
         self.manual_refresh = set()
         self.visible_hosts, self.latencies = [], {}
         self.snapshots, self.resource_jobs, self.resource_errors = {}, {}, {}
+        self.stale = set()
         self.search_origin = None
         self.editing = False
         self.query, self.query_cursor = '', 0
@@ -102,8 +104,17 @@ class Dashboard:
                 return not pane or any(p[:2] == [wid, pane] for p in session['panes'])
         return False
 
-    def forget_tree(self, hid, error=None):
+    def forget_tree(self, hid, error=None, *, focus=None):
         self.cancel_reads(hid)
+        if error and hid in self.trees:
+            tree = self.trees[hid]
+            focus = focus or self.selected
+            if not focus or focus[0] != hid or not focus[1]:
+                focus = self.last_session.get(hid)
+            if focus and self.valid(focus):
+                self.interrupted[hid] = (self.links[hid].tmux_socket, tree['identity'], tree['instance'], focus)
+        elif not error:
+            self.interrupted.pop(hid, None)
         self.links[hid].close()
         for table in (self.trees, self.last_session, self.snapshots, self.errors, self.resource_errors):
             table.pop(hid, None)
@@ -112,6 +123,21 @@ class Dashboard:
             self.errors[hid] = str(error)
         if self.selected and self.selected[0] == hid:
             self.select_server(hid, remember=False)
+
+    def after_connect(self, hid, tree):
+        # Resume only the cursor and only in this running picker. A tmux
+        # restart can reuse every numeric ID, even for a different job.
+        previous = self.interrupted.pop(hid, None)
+        if previous:
+            socket, identity, instance, focus = previous
+            if (socket != self.links[hid].tmux_socket or identity != tree['identity']
+                    or instance != tree['instance'] or not self.valid(focus)):
+                self.select_server(hid, remember=False)
+                self.message = tr('Previous target changed. Choose a session again.', '原目标已变更，请重新选择会话。')
+                return
+            self.last_session[hid] = focus
+            self.message = tr('Reconnected · check selection before attaching.', '已重新连接，请核对选中项后再进入。')
+        self.select_session(hid)
 
     def refresh_latency(self, now):
         changed = False
@@ -140,6 +166,13 @@ class Dashboard:
     def refresh(self, force=False):
         now = time.monotonic()
         changed = self.refresh_latency(now)
+        # Mark a cached reading stale once. Do not poll GPUs or redraw just
+        # to count seconds when a resource panel is left open.
+        if self.panel in ('resources', 'overview'):
+            visible = self.overview if self.panel == 'overview' else [self.selected[0]]
+            stale = {hid for hid in visible if hid in self.snapshots and now - self.snapshots[hid][0] >= SNAPSHOT_TTL}
+            changed = changed or stale != self.stale
+            self.stale = stale
         if self.route_job and self.route_job[1].done():
             _, job = self.route_job
             self.route_job = None
@@ -255,7 +288,7 @@ class Dashboard:
 
     def request_resources(self, hid, force, *, background=False):
         cached = self.snapshots.get(hid)
-        if hid in self.resource_jobs or (not force and cached and time.monotonic() - cached[0] < 60):
+        if hid in self.resource_jobs or (not force and cached and time.monotonic() - cached[0] < SNAPSHOT_TTL):
             return False
         self.resource_errors.pop(hid, None)
         if hid not in self.trees:
@@ -555,7 +588,7 @@ class Dashboard:
                 self.snapshots.pop(hid, None)
                 self.errors.pop(hid, None)
                 self.deliver_tree(hid, tree)
-                self.select_session(hid)
+                self.after_connect(hid, tree)
                 try:
                     save_ids(self.preferences.last, [hid])
                 except OSError:
@@ -582,7 +615,7 @@ class Dashboard:
                     return
                 except (OSError, ValueError):
                     pass
-            self.forget_tree(hid, self.message)
+            self.forget_tree(hid, self.message, focus=key)
             self.message = ''
 
     def render(self, width, height):

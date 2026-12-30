@@ -196,14 +196,17 @@ def decode_snapshot(wire, host, request_id, public_fingerprint=None):
         raise ProtocolError('Invalid snapshot: ' + str(error)) from None
 
 
-def ssh_command(host):
+def ssh_command(host, *, workspace=False):
     from ssh_hop import credential_policy
     validate_host(host)
+    # A live workspace carries attached terminals. Give a brief Wi-Fi stall
+    # time to clear without extending deadlines for one-off inspections.
+    interval, missed = (5, 3) if workspace else (1, 1)
     options = [*credential_policy(), 'BatchMode=yes', 'StrictHostKeyChecking=yes', 'UpdateHostKeys=no',
                'ForwardAgent=no', 'ClearAllForwardings=yes', 'PermitLocalCommand=no',
                'ControlMaster=no', 'ControlPath=none', 'RemoteCommand=none',
                'ConnectionAttempts=1', 'ConnectTimeout=' + str(math.ceil(host['timeout'])),
-               'ServerAliveInterval=1', 'ServerAliveCountMax=1', 'LogLevel=DEBUG1']
+               f'ServerAliveInterval={interval}', f'ServerAliveCountMax={missed}', 'LogLevel=DEBUG1']
     profile_mode = 'ssh_config' in host
     argv = ['/usr/bin/ssh', '-F', host['ssh_config'] if profile_mode else '/dev/null', '-T']
     if not profile_mode:
