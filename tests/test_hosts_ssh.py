@@ -563,7 +563,7 @@ def test_two_connected_servers_do_not_share_or_block_channels(endpoints):
 
 
 def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_path):
-    """Two real SSH clients share the same running processes, with independent windows."""
+    """Real SSH clients can choose different windows and detach together."""
     import fcntl
     import select
     import struct
@@ -621,13 +621,18 @@ def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_p
         wait_for(lambda: 'shared parallel-log' in remote('list-clients', '-F', '#{session_name} #{window_name}'))
         assert ' work' in remote('list-clients', '-F', '#{session_name} #{window_name}')
         assert remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}') == initial
-        for process, master, _, output in reversed(clients):
+        attach(b'/parallel-log\r', 3)
+        attach(b'/parallel-log\r', 4)
+        for _, master, _, output in clients:
             output.clear()
             os.write(master, b'\x02d')
-            wait_for(lambda: b'Remote servers' in output and b'shared  $0' in output)
+        wait_for(lambda: all(b'Remote servers' in output and b'shared  $0' in output
+                             for _, _, _, output in clients))
+        for process, master, _, _ in clients:
             os.write(master, b'q')
             assert wait_terminal(process, master) == 0
         assert remote('list-sessions', '-F', '#{session_name}') == 'shared'
+        assert remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}') == initial
     finally:
         for process, master, slave, output in clients:
             if process.poll() is None:

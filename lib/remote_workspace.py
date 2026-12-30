@@ -7,12 +7,14 @@ import pwd
 import re
 import secrets
 import shlex
+import signal
 import subprocess
 import sys
 
 
-def tmux(socket, *args, allow_absent=False):
+def tmux(socket, *args, allow_absent=False, cleanup=False):
     result = subprocess.run(['tmux', '-u', '-L', socket, *args], capture_output=True,
+                            stdin=subprocess.DEVNULL if cleanup else None, start_new_session=cleanup,
                             timeout=5, env={**os.environ, 'LC_ALL': 'C'} if allow_absent else None)
     if result.returncode:
         error = result.stderr.decode(errors='replace').strip()
@@ -91,27 +93,22 @@ def session_name(value):
     return value
 
 
-def attach_action(socket, sid, target):
+def attach_action(socket, sid, target, view):
     """Give concurrent clients separate current windows over shared programs.
 
     tmux evaluates session_attached in its command queue, after the PID and
     ID checks. A single client still attaches directly to the original session.
     """
-    view = 'pimux-ssh-' + secrets.token_hex(8)
     current, prefix = field(socket, sid, '#{window_id} #{prefix}').split(' ', 1)
     if not re.fullmatch(r'@[0-9]+', current):
         raise ValueError('Invalid active window')
     suffix = target[len(sid):] if target != sid + ':' else ':' + current
-    dispose = ("if-shell -F -t " + view + ": "
-               "'#{&&:#{==:#{session_attached},0},#{>:#{session_group_size},1}}' "
-               "'kill-session -t " + view + "'")
     commands = [
         ['new-session', '-d', '-s', view, '-t', sid],
         ['set-option', '-t', view, '@pimux_origin', sid],
         ['set-option', '-t', view, '@pimux_view', view],
         ['set-option', '-t', view, 'destroy-unattached', 'off'],
         ['set-option', '-t', view, 'detach-on-destroy', 'on'],
-        ['set-hook', '-t', view, 'client-detached[100]', dispose],
     ]
     if re.fullmatch(r'[a-zA-Z0-9+-]+', prefix):
         commands.append(['set-option', '-t', view, 'prefix', prefix])
@@ -120,6 +117,21 @@ def attach_action(socket, sid, target):
     single = shlex.join(['attach-session', '-t', target])
     return (shlex.join(['if-shell', '-F', '-t', target, '#{session_attached}'])
             + ' { ' + grouped + ' } { ' + single + ' }')
+
+
+def release_view(socket, pid, sid, view):
+    """Collect only this client's temporary view, never its last surviving windows."""
+    guard = '#{&&:#{==:#{session_attached},0},#{>:#{session_group_size},1}}'
+    for key, value in [('pid', pid), ('session_name', view), ('@pimux_view', view), ('@pimux_origin', sid)]:
+        guard = '#{&&:' + guard + ',#{==:#{' + key + '},' + str(value) + '}}'
+    # sshd may hang up the foreground group again between fork and setsid.
+    # Inherit a blocked HUP across that gap, only for this bounded command.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP})
+    try:
+        tmux(socket, 'if-shell', '-F', '-t', '=' + view + ':', guard,
+             'kill-session -t =' + view, allow_absent=True, cleanup=True)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def perform(request):
@@ -181,15 +193,24 @@ def perform(request):
             action = shlex.join(['kill-session', '-t', view]) + ' ; ' + action
     stale = 'display-message -p PIMUX_TARGET_CHANGED'
     if operation == 'attach':
-        action = attach_action(socket, sid, target)
-        # tmux owns the PTY after exec. Report failure to the dashboard, too.
+        view = 'pimux-ssh-' + secrets.token_hex(8)
+        action = attach_action(socket, sid, target, view)
+        # Report a failed attachment to the dashboard, too.
         stale = "display-message -p 'The selected target changed' ; run-shell 'exit 1'"
     args = ['if-shell', '-F', *(['-t', target] if target else []), guard, action, stale]
     if operation == 'attach':
         if not os.isatty(0) or not os.isatty(1):
             raise ValueError('Interactive attachment requires a terminal')
         os.environ.pop('TMUX', None)
-        os.execvp('tmux', ['tmux', '-u', '-L', socket, *args])
+        # Wait for the PTY client to leave before checking its attachment
+        # count. A client-detached hook can run too early on simultaneous
+        # disconnects. Catch hangup here; exec restores the child's handler.
+        signal.signal(signal.SIGHUP, lambda *_: None)
+        try:
+            status = subprocess.call(['tmux', '-u', '-L', socket, *args])
+        finally:
+            release_view(socket, instance[1], sid, view)
+        raise SystemExit(status if status >= 0 else 128 - status)
     output = tmux(socket, *args)
     if output == 'PIMUX_TARGET_CHANGED':
         raise ValueError('The selected target changed. Refresh and select it again.')

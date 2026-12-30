@@ -4,7 +4,8 @@
 
 - Start on servers on Mac and local sessions on Linux. Choose with `pimux home` and `pimux language`. Find actions by name with `:` or `Ctrl-P`.
 - Read all pane metadata in a single tmux listing, reuse the local renderer while navigating and redraw only changed rows. Add `pimux ls --json` and `pimux doctor --json`.
-- Pin servers, search a specific remote pane, switch sockets, compare connected GPUs and attach to separate windows from multiple tabs. Reuse the verified connection for resource reads.
+- Pin servers, reload SSH aliases with `r`, search a specific remote pane, switch sockets and compare connected GPUs. Reuse the verified connection for resource reads and keep the attachment target visible.
+- Attach to independent windows from several tabs. Collect only the exiting client’s temporary view after a detach or link loss, preserving the last surviving copy of its windows.
 - Preview ProxyJump, first-hop Tailscale state and suppressed forwards with `pimux hosts route`. TCP timing now requires an explicit request.
 - Keep the SSH workspace alive across brief stalls. After an explicit reconnect, restore the selected pane only if its IDs and tmux process still match. Mark expired GPU results and support the CLI bundled with the Mac Tailscale app.
 - Add a macOS main installer, Linux `--main` and channel-aware updates. Publish the website and parallel English and Simplified Chinese guides.

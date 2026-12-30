@@ -2061,6 +2061,48 @@ def test_reset_terminal_restores_only_a_shell_prompt(tmp_path, server):
         os.close(slave)
 
 
+def test_release_remote_view_checks_owner_and_keeps_last_surviving_windows(server, tmp_path, monkeypatch):
+    from remote_workspace import release_view
+    env, tmux = server
+    monkeypatch.setenv('TMUX_TMPDIR', env['TMUX_TMPDIR'])
+    # Verify the process boundary before forwarding to the actual tmux server.
+    # A second hangup from sshd must not kill a cleanup already in progress.
+    shim = tmp_path / 'tmux'
+    shim.write_text(f"""#!/usr/bin/env python3
+import os, signal, sys
+assert os.getsid(0) == os.getpid()
+assert os.path.samestat(os.fstat(0), os.stat(os.devnull))
+assert signal.SIGHUP in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+os.execv({shutil.which('tmux')!r}, sys.argv)
+""")
+    shim.chmod(0o755)
+    monkeypatch.setenv('PATH', str(tmp_path) + os.pathsep + env['PATH'])
+    root, pid, process = tmux('display-message', '-p', '-t', '=seed:',
+                              '#{session_id} #{pid} #{pane_pid}').split()
+    tag = 'pimux-ssh-1234567890abcdef'
+
+    def create():
+        tmux('new-session', '-d', '-t', root, '-s', tag)
+        tmux('set-option', '-t', tag, '@pimux_view', tag)
+        tmux('set-option', '-t', tag, '@pimux_origin', root)
+
+    create()
+    release_view('default', int(pid) + 1, root, tag)
+    release_view('default', int(pid), '$99', tag)
+    assert tmux('display-message', '-p', '-t', tag + ':', '#{pane_pid}') == process
+    tmux('set-option', '-t', tag, '@pimux_view', 'someone-else')
+    release_view('default', int(pid), root, tag)
+    assert tmux('display-message', '-p', '-t', tag + ':', '#{pane_pid}') == process
+    tmux('set-option', '-t', tag, '@pimux_view', tag)
+    release_view('default', int(pid), root, tag)
+    assert tmux('list-sessions', '-F', '#{session_name}') == 'seed'
+    create()
+    tmux('kill-session', '-t', root)
+    release_view('default', int(pid), root, tag)
+    assert tmux('list-sessions', '-F', '#{session_name}') == tag
+    assert tmux('display-message', '-p', '-t', tag + ':', '#{pane_pid}') == process
+
+
 def test_orphan_views_are_closed_without_touching_fresh_views_or_sessions(server):
     env, tmux = server
     root = tmux('display-message', '-p', '-t', '=seed:', '#{session_id}')
