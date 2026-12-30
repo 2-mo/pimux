@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Start on servers on Mac and local sessions on Linux. Choose with `pimux home` and `pimux language`. Find actions by name with `:` or `Ctrl-P`.
+- Read all pane metadata in a single tmux listing, reuse the local renderer while navigating and redraw only changed rows. Add `pimux ls --json` and `pimux doctor --json`.
+- Pin servers, search a specific remote pane, switch sockets, compare connected GPUs and attach to separate windows from multiple tabs. Reuse the verified connection for resource reads.
+- Preview ProxyJump, first-hop Tailscale state and suppressed forwards with `pimux hosts route`. TCP timing now requires an explicit request.
+- Add a macOS main installer, Linux `--main` and channel-aware updates. Publish the website and parallel English and Simplified Chinese guides.
+
 - Exempt loopback from the managed proxy: enabling it adds `localhost,127.0.0.1,::1` to the current `no_proxy` / `NO_PROXY` entries, so requests to local services do not go through the proxy. Bypass rules are otherwise left unchanged.
 - Add **Network → Remote servers** and `pimux hosts manage` to connect to selected SSH hosts, browse sessions and panes, attach, create, split and confirm closure.
 

@@ -1,27 +1,17 @@
-# PiMux 使用说明
+# 本机工作区与工具
 
-[English](guide.md) · [快速开始](README.zh-CN.md) · [Agent 后台管理](agents.zh-CN.md)
+[English](guide.md) · [安装与更新](install.zh-CN.md) · [远程服务器](hosts.zh-CN.md)
 
-![PiMux 工作空间示意](preview.svg)
+运行 `pimux local` 打开本机管理器。Linux 默认进入这里。在 Mac 服务器列表可以按 `Tab` 返回本机。以下工具读取运行 PiMux 的机器。Linux 专有数据取决于本机的工具、驱动和权限。
 
-## 安装详情
+## 工作区概览
 
-安装器下载并校验发布包，在修改系统包前先检查运行配置实际选择的 tmux。Debian/Ubuntu 上可以通过 apt 补齐缺失依赖，或升级已核实由 apt 管理且内容未改动的旧 tmux：先显示完整命令，再从终端读取明确的 `y` 确认；如需 sudo，也会提前说明。没有控制终端时退出并给出操作指引；管道安装仍可通过 `/dev/tty` 确认。来源不明、自定义安装、已安装包摘要缺失或不一致、文件 diversion，以及包候选不存在或版本不足时，需手动处理。安装器不会添加软件源或覆盖自定义 tmux。
-
-安装器安装或复用 Starship，将整套工具放入用户目录，不会安装显卡驱动。通过 uv 自动准备显卡界面的独立 Python 环境，缺少 uv 或兼容的 Python 时也会自动安装，不向科研项目环境安装依赖。请以普通用户运行 PiMux 安装器，不要对整个安装器使用 sudo。
-
-README 中的安装命令会让当前终端立即识别 `pimux`。安装器也会为之后打开的 Bash 终端、以及已有的 Zsh 配好命令路径，保留原有设置，修改启动文件前先备份。
-
-也可以从 [Releases](https://github.com/2-mo/pimux/releases/latest) 下载并解压 `pimux-linux.tar.gz`，运行 `bash pimux/scripts/setup-tmux.sh` 后打开新终端。更新时重新运行相同安装命令，已有的受管文件发生变化时先备份。
-
-## 默认就有
-
-- **统一外观**：终端栏和 Starship 提示符一起启用，展示目录、Git 分支、Python 环境、时间与慢命令耗时。
+- **统一外观**：Linux 上终端栏和 Starship 提示符一起启用，Mac 可复用已有的 Starship，展示目录、Git 分支、Python 环境、时间与慢命令耗时。
 - **独立切换窗口**：两个终端可以进入同一会话的不同窗口，共享运行中的程序，不互相抢当前窗口。
-- **会话搜索**：管理列表展示窗口当前的前台程序，按 `/` 可按名称、程序或目录实时筛选。方向键选择、Enter 直接进入、Backspace 删除输入、Esc 清空。搜索不区分大小写，按字面匹配。
+- **会话搜索**：管理列表展示窗口当前的前台程序，按 `/` 可按名称、程序或目录实时筛选。方向键选择、Enter 直接进入、Backspace 删除输入、Esc 清空。搜索不区分大小写，多个词用空格隔开，按 `Ctrl-D` 可先预览匹配项。
 - **常用会话置顶**：管理列表选中条目后按 `p`，或通过 `Ctrl-a h` 菜单置顶当前会话。置顶项带 `*` 并排在前面，再操作一次取消；重新连接或重建同名会话后仍会保留。
 - **鼠标操作**：点击管理列表条目直接进入，点左侧箭头展开或收起，滚轮翻动列表和显卡详情，默认开启。
-- **显卡概况与详情**：圆圈表示大概利用率，每四张卡一组；`Ctrl-a g` 打开内置的 pi gpu 同款界面，展示显卡卡片、利用率曲线、显存条和进程详情，`q` 返回。
+- **显卡概况与详情**：圆圈表示大概利用率，每四张卡一组；`Ctrl-a g` 打开内置的显卡仪表盘，展示显卡卡片、利用率曲线、显存条和进程详情，`q` 返回。
 - **中英切换**：`Ctrl-a h` 打开菜单，选择 `Language / 语言`。偏好会自动保存。
 - **独立工作空间**：首次安装默认使用自己的 tmux 服务，保留原有 `.tmux.conf`；shell 启动文件只追加命令路径。PiMux 内的 Bash 会加载用户原设置，然后应用自带提示符。
 
@@ -29,12 +19,12 @@ PiMux 在现有终端或 SSH 连接中工作，不是终端模拟器。离开连
 
 ## 日常使用
 
-日常只需打开 `pimux`。首页和 `Ctrl-a h` 使用同一套树形菜单，分为**工作区、资源、网络、设置**，用少量内置符号区分。宽屏并排显示菜单和会话列表，窄屏一次显示一个区域；`Tab` 切换区域，方向键选择、展开或收起，Enter 进入，也可鼠标点击。原来的 e / o / g / f / t / i / ? 快捷入口继续可用。按 `q` 返回时保留原会话选择和搜索，下列命令作为可选快捷入口。
+在管理器或操作菜单里按 `:` 或 `Ctrl-P`，可以按名称搜索操作。首页和 `Ctrl-a h` 使用同一套树形菜单，分为**工作区、资源、网络、设置**，用少量内置符号区分。宽屏并排显示菜单和会话列表，窄屏一次显示一个区域；`Tab` 切换区域，方向键选择、展开或收起，Enter 进入，也可鼠标点击。原来的 e / o / g / f / t / i / ? 快捷入口继续可用。按 `q` 返回时保留原会话选择和搜索，下列命令作为可选快捷入口。
 
 ```bash
-pimux                 # 管理列表，不自动新建会话
+pimux local           # 管理列表，不自动新建会话
 pimux -n work         # 创建或进入命名会话
-pimux hosts manage    # 源码安装：管理多台服务器的会话和分屏
+pimux hosts manage    # 管理多台服务器的会话和分屏
 pimux ls              # 列出会话、窗口和目录
 pimux ls project      # 筛选列表
 pimux gpu             # 显卡详情
@@ -45,7 +35,7 @@ pimux proxy           # 直接打开代理设置面板
 pimux help            # 可搜索的帮助页
 pimux doctor          # 版本、颜色、剪贴板诊断
 pimux reload          # 热重载，不重启任务
-pimux update          # Linux 更新发布版；Mac 预览请从源码重新安装
+pimux update          # 按当前安装渠道更新
 pimux --version
 ```
 
@@ -170,7 +160,7 @@ pimux proxy reset                      # 恢复 shell 的启动环境
 
 ## 环境和已有会话
 
-下载安装器面向 Linux。启动器门槛是 Bash 4.2+，完整交互实际在 Ubuntu 24.04 的 Bash 5.2 / tmux 3.4 上验证，不能据此声称完整界面支持 Bash 4.2。其他依赖包括 tmux 3.2+、Python 3.10+、coreutils、grep、sed、util-linux、iproute2、OpenSSH 客户端、curl 与 `tmux-256color` terminfo；Debian/Ubuntu 安装器会补齐终端依赖。macOS 有独立的[源码预览](macos.md)及[多服务器 CLI 查看](hosts.md)，依赖和边界见相应文档。尚无原生 Windows 实现；WSL 或 SSH 中的 Linux 环境不等于原生支持。
+完整交互环境和系统依赖参见[安装指南](install.zh-CN.md)。Mac 默认先选服务器，详见 [Mac 使用指南](macos.zh-CN.md)。Windows 用户可以通过 SSH 使用 Linux 端。
 
 tmux 3.2 下限来自弹窗、状态栏格式和定向剪贴板功能。优先使用发行版配套的 tmux/ncurses 包：Ubuntu 22.04 的 tmux 3.2a 与 ncurses 6.3 已通过针对性的真实终端检查。旧 tmux 源码搭配较新的 ncurses 编译，可能在复制时崩溃；这个[上游问题](https://github.com/tmux/tmux/issues/3699)已在 tmux 3.4 处理。版本检查不能保证自编译程序的库组合正确，应使用发行版修复或包含上游兼容补丁的构建；PiMux 不会通过把剪贴板发给其他客户端来规避问题。
 
@@ -179,30 +169,3 @@ tmux 3.2 下限来自弹窗、状态栏格式和定向剪贴板功能。优先�
 已有并行 tmux 安装可以在 `~/.config/pimux/runtime.conf` 指定主程序绝对路径、主 socket 名称、系统程序绝对路径，每项一行。首次安装不需要这个文件。
 
 通过 `Ctrl-a h → 复制当前目录路径` 或 `Ctrl-a y` 复制路径，会写入 tmux 缓冲区，并只发送给触发操作的那个终端。系统剪贴板采用 OSC 52，实际支持取决于外层终端；也可以用 `Ctrl-a ]` 粘贴 tmux 缓冲区。用 `pimux doctor --clipboard` 后在本地编辑器粘贴验证。VS Code 原有的右键菜单保留，PiMux 菜单用 `Ctrl-a h` 打开。
-
-## 更新与卸载
-
-Homebrew 安装使用 `brew upgrade pimux-preview`；源码预览从选定工作区重新安装。Linux 上可运行 `pimux update`，或者通过 `Ctrl-a h` 菜单选择“更新 PiMux”。更新器下载最新发布包并校验，保留语言和运行配置；上次安装后被你改过的受管文件会先备份，安装器自己写入的旧版本直接替换、不再备份，校验值记录在 `~/.config/pimux/installed.cksum`；分别报告磁盘二进制与运行中 server 的版本。仅当两者版本一致、满足要求且本次没有替换 tmux 时，自动重载已核验的配置目标。安装器不会跟随继承的 `TMUX` 环境切换目标，也不会连带重载其他 system server。旧版本、无法查询版本或本次刚升级对应的 server 保持原样：替换磁盘程序不会升级运行中的进程。保留会话，待工作自然完成后再启动新 server；安装器不会终止或重启它们。尚无更新命令的旧版本，重新运行一次安装命令即可升级。`pimux reload` 与 `Ctrl-a r` 仍是显式重载命令，也会更新已连接视图中的局部状态栏配置。
-
-```bash
-pimux uninstall
-```
-
-卸载只移除受管的命令入口，保留设置、备份、共用的 Starship 安装和正在运行的任务。管理快捷键依赖命令入口，仍需要这些快捷键时请保留安装。标准的 `~/.local/bin` 命令路径会保留，方便其他用户级工具继续使用。
-
-## 开发
-
-运行和开发依赖使用 [uv](https://docs.astral.sh/uv/) 管理。入口是 Bash，交互界面使用 Python 3.10+、Rich 和 Blessed；安装后的 Python 环境位于 `~/.local/share/pimux/venv`。
-
-源码按职责分目录：`lib/` 放运行模块，`config/` 放主题配置，`scripts/` 放打包与卸载工具，`docs/screenshots/` 放 README 截图。`bin/pimux` 是源码入口，`scripts/setup-tmux.sh` 安装本地源码；根目录 `install.sh` 保留为稳定的下载入口。中文快速开始和更新记录也归入 `docs/`。
-
-```bash
-uv sync
-bash scripts/package.sh
-```
-
-行为改动按需运行对应测试文件，纯文档改动无需测试。测试使用隔离的 tmux socket。CI 在主分支和 PR 上运行，跳过纯文档改动及标签，并取消被新提交替代的运行。
-
-发布包包含运行模块、配置与用户文档，PiMux 不依赖其他项目。
-
-采用 [Apache-2.0](../LICENSE) 许可证；tmux 和 Starship 独立安装，保留各自的许可证。

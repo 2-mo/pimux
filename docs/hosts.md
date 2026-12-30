@@ -1,17 +1,51 @@
-# Multi-server preview and confirmed public-key setup
+# Remote servers and sessions
 
-On a source installation, open **Network → Remote servers** from the PiMux home screen or session menu, press `b` on the home screen, or run `pimux hosts manage`. The manager lists saved inventory entries and existing SSH aliases. Press Enter on a host to connect. You can open several hosts and see each one's sessions together. Connected hosts refresh every five seconds. `r` requests a refresh and `q` returns to the previous screen.
+[简体中文](hosts.zh-CN.md) · [Network paths](networking.md) · [Shortcuts](shortcuts.md)
 
-| Selection | Keys and effect |
-| --- | --- |
-| Host | Enter connects or reconnects. On a connected host, `n` prompts for a new detached session and `d` disconnects the dashboard while preserving its tmux sessions. |
-| Session | Enter attaches. The remote tmux detach binding returns to the dashboard and leaves the programs running. Use → to show panes and ← to collapse them. |
-| Pane | Enter opens that pane. `v` splits it left/right and `-` splits it top/bottom. |
-| Session to close | `x` shows the host, socket, session name and ID. `y` confirms and ends its programs. Esc cancels. |
+Use `pimux` on a Mac or `pimux hosts manage` on either platform. Browse aliases locally, open only the servers you need and return to the same list when you detach. Your remote Linux account needs Python 3.10+, a stable `/etc/machine-id`, tmux 3.2+ for session work and permission to allocate a PTY. For resources alone, tmux is optional.
 
-SSH discovery is local. Only hosts you open receive a connection. Each open host uses its own authenticated SSH connection and private local socket until you leave the dashboard. Session actions check the Linux machine, account, tmux server instance and selected tmux IDs. After a disconnect, reconnect to inspect the result of the last operation. The manager never repeats a write. Remote attachment requires an SSH server that permits a PTY. Existing remote tmux prefix and key bindings apply while attached.
+## Add your first server
 
-The published Homebrew beta.2 offers CLI snapshots. Install the [current checkout](macos.md#optional-source-installation) to use the interactive manager. `pimux hosts inspect` remains a one-shot read-only query. The separately confirmed public-key wizard is optional.
+Already using an SSH alias in Terminal or VS Code? Skip straight to `pimux hosts`. Otherwise add a concrete alias in your own `~/.ssh/config`. Replace the example values with details from your administrator.
+
+```sshconfig
+Host gpu-lab
+    HostName gpu.example.com
+    User researcher
+    Port 22
+```
+
+Verify the host key fingerprint independently with the administrator before accepting it in system SSH. Check `ssh gpu-lab`, then exit the remote shell. PiMux refuses unknown or changed host keys. When the host sits behind another machine, follow the [ProxyJump example](networking.md#connect-through-a-jump-host).
+
+```sh
+pimux hosts
+pimux hosts manage
+```
+
+Use `/` to narrow the server list and `Enter` to connect. The last successful host is highlighted at the next launch. `p` toggles a local pin. With no search active, `i` previews the configured path and `?` opens help. The server list alone sends no requests to hosts.
+
+## Find a running experiment
+
+1. Once connected, select a session. Press `→` to expand its panes. Search with `/` and words such as `vision tail` to reveal even an unfocused log pane. Each word must match the session or the same pane's metadata. No terminal output is searched. Press `Tab` to keep the match without opening it.
+2. Press `g` for memory and GPUs, then `Enter` to attach to the selected session or pane. Press `g` again to return without attaching. Use `G` to compare connected hosts.
+3. While attached, use the host's tmux bindings. Detach with the remote prefix followed by `d`, usually `Ctrl-b` then `d` on stock tmux or `Ctrl-a` then `d` in a PiMux workspace. The picker shows the prefix when available.
+4. Press `←` to collapse a session and again to select the host. You can connect another host or press `d` on the host row to disconnect. `q` exits the picker and closes its connections.
+
+### Can't see your sessions?
+
+Press `s` on the connected server row. A standard SSH profile starts on `pimux`. Plain `tmux` normally uses `default`. Switching checks the other socket without creating a session, changing SSH settings or starting a new server. Disconnecting resets the selection. Check host, user and socket before creating another session with the same name.
+
+### Create, split and close
+
+On a connected host, `n` prompts for a session name. `Enter` creates it detached and another `Enter` attaches. Use `v` or `-` on a specific pane for a left/right or top/bottom split. Splitting changes the layout for everyone viewing the window. To close an entire session, select its session row, press `x` and check the host, socket, name and ID before pressing `y`. This ends programs for everyone sharing it. `Esc` cancels.
+
+### Multiple terminals and slow networks
+
+Two tabs can select different windows in the same session. Extra attachments use a grouped tmux view. They share the underlying programs, window layouts and active pane in each window. Avoid typing into the same pane from two terminals.
+
+Each open host has a private authenticated SSH connection for this dashboard. While the picker is active, the selected host's session list refreshes about every five seconds and other connected hosts about every 30 seconds. `r` asks for a fresh view. Resource snapshots can be reused for 60 seconds. `g` on a disconnected host explicitly requests a one-time snapshot. Returning to the list keeps the context.
+
+PiMux verifies the host, account, server instance and tmux IDs before acting. If a reply is lost, reconnect and check the outcome before doing anything else. Writes are never automatically replayed. [Learn how to recover after sleep or a network change](troubleshooting.md).
 
 ## Use existing VS Code / SSH configuration
 
@@ -107,14 +141,8 @@ Interactive inspection can ask OpenSSH's masked terminal helper to unlock an enc
 
 ### Jump hosts and Tailscale
 
-Existing `ProxyJump` remains supported, with strict host-key validation, no local commands, no agent forwarding and no persistent control connection on every hop. Jump hosts and the destination may have separate passwords, key passphrases or MFA; the wizard cannot promise one password for every topology. Reusing already available authentication minimizes prompts.
+Each jump uses strict host-key checks. A jump and a target can have separate passwords, passphrases and MFA. OpenSSH over a tailnet can use a normal key. When the helper detects Tailscale SSH policy login or cannot establish the login mode, it refuses authorization writes. See [networking](networking.md) for first-hop status, tunnels and policy boundaries.
 
-Ordinary OpenSSH reached over an existing Tailscale network route uses the same setup flow. The agent checks its login-process ancestry: an OpenSSH ancestor permits the ordinary authorized_keys workflow; a detected Tailscale SSH policy login or unknown login mode refuses authorization writes. Tailscale SSH policy access is not configured by copying keys. No tailnet, network, service or policy setting is changed. No dedicated, authorized tailnet endpoint was used for this milestone. The local Tailscale installation and online status were inspected without connecting to peers or changing settings; this is not an end-to-end Tailscale test. Its login-mode distinction still has component evidence only. Before real testing, record security-fixed client/server versions and explicitly authorized test nodes/accounts, host-key trust, network/SSH policy scope, and any check-mode approval. Ordinary OpenSSH over a tailnet and Tailscale SSH policy mode require separate evidence.
+## Verification scope
 
-## Verification and scope
-
-Component/installation regression uses explicit targets through `bash scripts/check.sh` in Ubuntu 24.04 / tmux 3.4. Native Mac tests additionally use two disposable Ubuntu SSH containers with distinct host keys, machine IDs and duplicate `shared` sessions. Containers publish only on the VM's loopback address; native Mac access uses the existing task VM's loopback forwarding. Fixtures never use the user's SSH configuration, keys or servers.
-
-`tests/ssh/fixture.py` creates task-generated authentication material and records exact container names for cleanup. `tests/test_hosts_ssh.py` requires `PIMUX_SSH_FIXTURE_MANIFEST`; without it, the tests explicitly skip and are not evidence of SSH support. Real cases cover both servers, malformed/versioned/polluted/flooded output, timeout/disconnect isolation, unknown/changed keys, mismatched machine ID, cancellation, existing aliases/Include, actual ProxyJump and repeated read-only authorization preview. Pane/process identities on both managed and sentinel sockets are checked around tests. `tests/test_access_setup_ssh.py` adds real fixture-only authorization append, selected-key verification, restricted-key deduplication, confirmation conflicts, declined unsafe rollback with concurrent edits, original-target recovery binding, a server-side lost acknowledgement, masked terminal password authentication, generated-key retention and ProxyJump enrollment. `tests/test_access_identity_ssh.py` adds existing/multiple IdentityFile conflicts, remembered selection, missing-key refusal and encrypted-key terminal/batch failures. `tests/test_ssh_security.py` covers offline native policy precedence and real PTY interruption/repeated-call cleanup; `tests/test_ssh_security_ssh.py` adds actual masked SSH prompts and unchanged temporary-agent key lists across target and jump authentication. These tests never use the user's agent or write Keychain. Fixture authorization files and temporary daemon settings are restored after every case.
-
-Remote collection and tmux operations target Linux hosts. SSH configuration editing, remote macOS collection and real tailnet validation remain outside this workflow.
+The SSH test suite uses disposable Linux servers with separate host keys, machine IDs and duplicate session names. It exercises authentication, real ProxyJump, independent windows, socket selection, failure isolation, stale targets, lost acknowledgements and selected-key recovery. Test-only agents and keys stay isolated. Tailscale status is covered with sample records. Remote macOS, real tailnet policy checks and physical GPU availability need separate validation.

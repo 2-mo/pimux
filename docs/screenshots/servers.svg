@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1016" height="442" viewBox="0 0 1016 442">
+<rect width="1016" height="442" rx="16" fill="#171a22"/>
+<circle cx="32" cy="28" r="6" fill="#fa7a70"/>
+<circle cx="53" cy="28" r="6" fill="#ebc063"/>
+<circle cx="74" cy="28" r="6" fill="#6bce92"/>
+<text x="508" y="33" fill="#bac2d1" font-size="17" font-family="monospace" text-anchor="middle">pimux</text>
+<g font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16.4" fill="#e2e5ec" xml:space="preserve" style="font-variant-ligatures:none">
+<text x="28" y="82" textLength="140" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">Remote servers</text>
+<text x="198" y="82" textLength="130" lengthAdjust="spacingAndGlyphs" fill="#9ca3af" font-weight="bold">2/6 connected</text>
+<text x="658" y="82" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">Tab</text>
+<text x="698" y="82" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">local</text>
+<text x="768" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">L</text>
+<text x="788" y="82" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">中文</text>
+<text x="848" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">?</text>
+<text x="868" y="82" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">keys</text>
+<text x="928" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">q</text>
+<text x="948" y="82" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">back</text>
+<text x="28" y="132" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">Servers</text>
+<text x="128" y="132" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">6</text>
+<text x="358" y="132" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="378" y="132" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">gpu-lab</text>
+<text x="478" y="132" textLength="180" lengthAdjust="spacingAndGlyphs" fill="#9ca3af" font-weight="bold">researcher · pimux</text>
+<text x="688" y="132" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e" font-weight="bold">4 sessions</text>
+<text x="48" y="157" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">●</text>
+<text x="68" y="157" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b">★</text>
+<text x="88" y="157" textLength="60" lengthAdjust="spacingAndGlyphs">studio</text>
+<text x="298" y="157" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">18 ms</text>
+<text x="358" y="157" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="398" y="157" textLength="150" lengthAdjust="spacingAndGlyphs">▾ attention  $0</text>
+<text x="818" y="157" textLength="170" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">python  ·  vision</text>
+<text x="28" y="182" textLength="10" lengthAdjust="spacingAndGlyphs">▌</text>
+<text x="48" y="182" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">●</text>
+<text x="68" y="182" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b">★</text>
+<text x="88" y="182" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">gpu-lab</text>
+<text x="358" y="182" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="438" y="182" textLength="210" lengthAdjust="spacingAndGlyphs">Window 0 · Pane 0  %0</text>
+<text x="818" y="182" textLength="170" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">python  ·  vision</text>
+<text x="48" y="207" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">○</text>
+<text x="68" y="207" textLength="100" lengthAdjust="spacingAndGlyphs">compute-02</text>
+<text x="358" y="207" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<rect x="378" y="189" width="610" height="25" fill="#303b4e"/>
+<text x="378" y="207" textLength="610" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">▌     Window 0 · Pane 1  %4                     tail  ·  logs</text>
+<text x="48" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">○</text>
+<text x="68" y="232" textLength="40" lengthAdjust="spacingAndGlyphs">edge</text>
+<text x="358" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="398" y="232" textLength="160" lengthAdjust="spacingAndGlyphs">▸ evaluation  $1</text>
+<text x="808" y="232" textLength="180" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">python  ·  metrics</text>
+<text x="48" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">○</text>
+<text x="68" y="257" textLength="50" lengthAdjust="spacingAndGlyphs">build</text>
+<text x="308" y="257" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">7 ms</text>
+<text x="358" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="398" y="257" textLength="130" lengthAdjust="spacingAndGlyphs">▸ dataset  $2</text>
+<text x="818" y="257" textLength="170" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">rsync  ·  samples</text>
+<text x="48" y="282" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">○</text>
+<text x="68" y="282" textLength="70" lengthAdjust="spacingAndGlyphs">archive</text>
+<text x="358" y="282" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="398" y="282" textLength="140" lengthAdjust="spacingAndGlyphs">▸ analysis  $3</text>
+<text x="838" y="282" textLength="150" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">nvim  ·  report</text>
+<text x="358" y="307" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="358" y="332" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="358" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">│</text>
+<text x="28" y="382" textLength="550" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">@0  ·  %4  ·  train  ·  tail  ·  /workspace/vision/logs</text>
+<text x="828" y="382" textLength="160" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">Detach  Ctrl-b d</text>
+<text x="28" y="407" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">Enter</text>
+<text x="88" y="407" textLength="60" lengthAdjust="spacingAndGlyphs">attach</text>
+<text x="168" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">/</text>
+<text x="188" y="407" textLength="60" lengthAdjust="spacingAndGlyphs">search</text>
+<text x="268" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">g</text>
+<text x="288" y="407" textLength="90" lengthAdjust="spacingAndGlyphs">resources</text>
+<text x="398" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">←</text>
+<text x="418" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">back</text>
+<text x="478" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">→</text>
+<text x="498" y="407" textLength="50" lengthAdjust="spacingAndGlyphs">panes</text>
+<text x="568" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">n</text>
+<text x="588" y="407" textLength="30" lengthAdjust="spacingAndGlyphs">new</text>
+<text x="638" y="407" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">v/-</text>
+<text x="678" y="407" textLength="50" lengthAdjust="spacingAndGlyphs">split</text>
+<text x="748" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">G</text>
+<text x="768" y="407" textLength="70" lengthAdjust="spacingAndGlyphs">compare</text>
+<text x="858" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">i</text>
+<text x="878" y="407" textLength="70" lengthAdjust="spacingAndGlyphs">details</text>
+</g></svg>
