@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import pwd
 import re
-import secrets
 import shlex
 import signal
 import subprocess
@@ -254,6 +253,7 @@ def perform(request):
             action = shlex.join(['kill-session', '-t', view]) + ' ; ' + action
     stale = 'display-message -p PIMUX_TARGET_CHANGED'
     if operation == 'attach':
+        import secrets
         view = 'pimux-ssh-' + secrets.token_hex(8)
         action = attach_action(socket, sid, target, view)
         # Report a failed attachment to the dashboard, too.
@@ -278,8 +278,17 @@ def perform(request):
     return output if operation in {'create', 'split'} else None
 
 
+def respond(request):
+    """Read the resulting layout on the same SSH channel as a single edit."""
+    result = perform(request)
+    if request.get('with_tree') and request['operation'] in ('create', 'split', 'close'):
+        tree = perform(dict(operation='list', socket=request['socket'], identity=request['identity']))
+        return dict(result=result, tree=tree)
+    return result
+
+
 if __name__ == '__main__':
     try:
-        print(json.dumps(perform(json.loads(sys.argv[1])), ensure_ascii=True))
+        print(json.dumps(respond(json.loads(sys.argv[1])), ensure_ascii=True))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

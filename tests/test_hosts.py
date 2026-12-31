@@ -589,16 +589,19 @@ def test_picker_splits_a_single_pane_from_the_footer_and_selects_the_new_id(
     try:
         view.on_key('KEY_ENTER')
         old = view.trees['alpha']
+        view.links['alpha'].identity = old['identity']
         tree = copy.deepcopy(old)
+        for session in tree['sessions']:
+            session['prefix'] = 'C-a'
         tree['sessions'][0]['panes'].append(['@0', '%8', 0, 1, 'run', 'bash', '/tmp', False, False])
         calls = []
 
         def run(operation, **kwargs):
             calls.append((operation, kwargs))
-            return '%8'
+            return dict(result='%8', tree=tree)
 
         monkeypatch.setattr(view.links['alpha'], 'run', run)
-        monkeypatch.setattr(view.links['alpha'], 'refresh', lambda: tree)
+        monkeypatch.setattr(view.links['alpha'], 'refresh', lambda: pytest.fail('unnecessary second read'))
         line = display_picker(view, 80, 24).splitlines()[-1]
         label = '上下分屏' if lang == 'zh' else 'Split →'
         col = cell_len(line[:line.index(shortcut + ' ' + label)])
@@ -608,13 +611,79 @@ def test_picker_splits_a_single_pane_from_the_footer_and_selects_the_new_id(
         view.execute(None)
         assert len(calls) == 1 and calls[0][0] == 'split'
         assert calls[0][1]['single'] and calls[0][1]['target'] == ['$0', '@0', '%0']
-        assert calls[0][1]['direction'] == direction
+        assert calls[0][1]['direction'] == direction and calls[0][1]['with_tree']
         assert view.in_panes and view.selected == ('alpha', '$0', '@0', '%8')
         assert display_picker(view, 80, 24).count('▌') == 1
         assert view.on_key('KEY_ENTER')
         assert view.pending == ('attach', view.selected, tree['instance'])
     finally:
         view.close()
+
+
+def test_lost_split_reply_recovers_by_listing_only(tmp_path, monkeypatch):
+    view = picker(tmp_path)
+    try:
+        view.on_key('KEY_ENTER')
+        link = view.links['alpha']
+        changed = copy.deepcopy(view.trees['alpha'])
+        link.identity = changed['identity']
+        for session in changed['sessions']:
+            session['prefix'] = 'C-a'
+        changed['sessions'][0]['panes'].append(['@0', '%8', 0, 1, 'run', 'bash', '/tmp', False, False])
+        calls = []
+
+        def run(operation, **kwargs):
+            calls.append(operation)
+            if operation == 'split':
+                assert kwargs['with_tree']
+                raise ConnectionError('Reply lost after split')
+            assert operation == 'list'
+            return changed
+
+        with monkeypatch.context() as patch:
+            patch.setattr(link, 'process', object())
+            patch.setattr(link, 'run', run)
+            assert view.on_key('v')
+            view.execute(None)
+            assert calls == ['split', 'list']
+            assert view.trees['alpha'] == changed
+            assert view.selected == ('alpha', '', '', '') and not view.pending
+            assert view.on_key('v') is False and not view.pending
+    finally:
+        view.close()
+
+
+def test_workspace_edits_require_a_bound_host_and_a_matching_snapshot(tmp_path, monkeypatch):
+    from workspace_connection import Workspace
+    link = Workspace(entry(tmp_path))
+    instance = ['a' * 36, 123, 456]
+    account = ['b' * 32, 'me', 1000]
+    tree = dict(identity=account, instance=instance, sessions=[])
+    calls = []
+
+    def run(operation, **kwargs):
+        calls.append(operation)
+        return response
+
+    def request():
+        return link.change('split', instance=instance, target=['$0', '@1', '%2'], direction='vertical')
+
+    monkeypatch.setattr(link, 'run', run)
+    with pytest.raises(ValueError, match='open workspace'):
+        request()
+    assert not calls
+    link.identity = account
+    for response in (
+            None, dict(result='%3'), dict(result='%3', tree=tree, extra=True),
+            dict(result=['%3'], tree=tree), dict(result='$3', tree=tree),
+            dict(result='%3', tree=dict(tree, identity=[account[0], 'other', 1001])),
+            dict(result='%3', tree=dict(tree, instance=['a' * 36, 123, 789])),
+            dict(result='%3', tree=dict(tree, instance=None)),
+            dict(result='%3', tree=dict(tree, sessions=[{}]))):
+        calls.clear()
+        with pytest.raises(ValueError):
+            request()
+        assert calls == ['split'] and link.identity == account
 
 
 def test_session_split_does_not_guess_or_follow_a_stale_click(tmp_path):

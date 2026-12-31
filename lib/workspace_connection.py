@@ -95,7 +95,8 @@ class Workspace:
         if progress:
             env['PIMUX_AUTH_SCREEN'] = '1'
         self.socket = str(self.root / 'workspace.sock')
-        end = time.monotonic() + (120 if tty else self.host['timeout'])
+        start = time.monotonic()
+        end = start + (120 if tty else self.host['timeout'])
         # The pipe closes on parent exit, so even an abruptly closed dashboard
         # releases the master. This transport never acquires a remote terminal.
         args = [argv[0], '-M', '-S', self.socket, *argv[1:-1], 'cat >/dev/null']
@@ -108,11 +109,14 @@ class Workspace:
                 if failure:
                     raise ValueError(failure[1])
                 raise ValueError('SSH connection failed')
-            if time.monotonic() >= end:
+            now = time.monotonic()
+            if now >= end:
                 raise TimeoutError('SSH connection timed out')
             if progress:
                 progress(self.root)
-            time.sleep(.025)
+            # Notice a fast local or tailnet handshake promptly. Back off
+            # while waiting for interactive authentication or a slow hop.
+            time.sleep(.006 if now - start < .6 else .025)
         self.key = verified_host_key(self.root)
         if self.peer_key is not None and self.peer_key != self.key:
             raise ValueError('Destination host key changed since the first connection')
@@ -186,7 +190,10 @@ class Workspace:
             if code:
                 raise ConnectionError('Attachment ended with SSH/tmux status ' + str(code))
             return
-        return strict_json(self._read(args, b'', cancel, progress))
+        try:
+            return strict_json(self._read(args, b'', cancel, progress))
+        except RecursionError as error:
+            raise ValueError('Invalid remote workspace response') from error
 
     def switch_socket(self):
         # Keep the saved identity bound to its original immutable inventory.
@@ -201,11 +208,34 @@ class Workspace:
             self.tmux_socket = old
             raise
 
-    def refresh(self, cancel=None, *, progress=None):
+    def change(self, operation, *, instance, **values):
+        """Apply at most once. A missing edit reply must never trigger a replay."""
+        if operation not in ('create', 'split', 'close') or self.identity is None:
+            raise ValueError('Select an open workspace before editing')
+        reply = self.run(operation, instance=instance, with_tree=True, **values)
+        if not isinstance(reply, dict) or set(reply) != {'result', 'tree'}:
+            raise ValueError('Invalid workspace edit response')
+        tree = self._checked_tree(reply['tree'])
+        if instance != tree['instance'] and not (
+                (operation == 'create' and instance is None and tree['instance'] is not None)
+                or (operation == 'close' and tree['instance'] is None)):
+            raise ValueError('tmux restarted during refresh')
+        result = reply['result']
+        if operation == 'close':
+            if result is not None:
+                raise ValueError('Invalid close response')
+        elif not isinstance(result, str) or not re.fullmatch(r'%[0-9]+' if operation == 'split' else r'\$[0-9]+', result):
+            raise ValueError('Invalid created target')
+        return result, tree
+
+    def _checked_tree(self, data):
         try:
-            tree = read_tree(self.run('list', cancel=cancel, progress=progress))
+            tree = read_tree(data)
             if self.identity is not None and tree['identity'] != self.identity:
                 raise ValueError('Remote machine or login changed')
             return tree
         except (KeyError, TypeError, UnicodeError, RecursionError) as error:
             raise ValueError('Invalid remote workspace response') from error
+
+    def refresh(self, cancel=None, *, progress=None):
+        return self._checked_tree(self.run('list', cancel=cancel, progress=progress))

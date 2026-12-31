@@ -837,6 +837,30 @@ def test_motion_ticks_never_invoke_render_refresh_or_key_handlers(monkeypatch):
     assert reads == [0.] and renders == [(80, 24)] and keys == ['KEY_DOWN']
 
 
+@pytest.mark.parametrize('mode,rows', [('on', 2), ('off', 3)])
+def test_slow_edit_feedback_preserves_the_picker_and_does_not_flash(monkeypatch, tmp_path, mode, rows):
+    import terminal_motion as motion
+    now = 0.
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    monkeypatch.setattr(motion, 'time', SimpleNamespace(monotonic=lambda: now))
+    stream = io.StringIO()
+    term = Console(force_terminal=True, file=stream, width=44, height=14)
+    progress = motion.Progress(term, mode, 'lab', '正在分屏', '请稍候', delay=.2, hint_rows=rows,
+                               backdrop=lambda *_: pytest.fail('a status update must not repaint the list'))
+    for now in (0, .11, .19):
+        progress(tmp_path)
+    assert not stream.getvalue()
+    now = .21
+    progress(tmp_path)
+    first = stream.getvalue()
+    assert '正在分屏' in first and 'lab' in first and '请稍候' in first
+    assert f'\033[{15 - rows};1H\033[J' in first and '\033[2J' not in first and '\n' not in first
+    now = .45
+    progress(tmp_path)
+    assert (stream.getvalue() == first) == (mode == 'off')
+    assert stream.getvalue().count('请稍候') == 1 and '\033[2J' not in stream.getvalue()
+
+
 def test_motion_progress_clips_wide_text_and_reflows_only_on_resize(monkeypatch, tmp_path):
     import terminal_motion as motion
     monkeypatch.setenv('TERM', 'xterm-256color')

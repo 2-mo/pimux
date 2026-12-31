@@ -57,6 +57,8 @@ To close a session, select the session row, press `x` and check the host, socket
 
 ### Multiple terminals and slow networks
 
+When you create or close a session or split a pane in the picker, the same SSH request returns the updated list. If it takes more than 200 ms, the heading shows the action and host while your selection stays visible. If the connection drops, check the list before trying again. PiMux never repeats the edit automatically.
+
 Two tabs can select different windows in the same session. Extra attachments use a grouped tmux view. They share the underlying programs, window layouts and active pane in each window. Avoid typing into the same pane from two terminals.
 
 Each open host has a private authenticated SSH connection for this dashboard. While the picker is active, the selected host's session list refreshes about every five seconds and other connected hosts about every 30 seconds. `r` asks for a fresh view. Resource snapshots can be reused for 60 seconds. `g` on a disconnected host explicitly requests a one-time snapshot. Returning to the list keeps the context.
