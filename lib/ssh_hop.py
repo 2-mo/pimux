@@ -38,6 +38,9 @@ def main():
     policy = [*credential_policy(), *POLICY]
     if os.environ.get('PIMUX_INTERACTIVE_AUTH') == '1':
         policy = ['BatchMode=no' if option == 'BatchMode=yes' else option for option in policy] + ['NumberOfPasswordPrompts=1']
+        confirm = os.environ.get('PIMUX_CONFIRM_NEW_HOST')
+        if confirm == 'manual' or (confirm == 'destination' and depth == 0):
+            policy = ['StrictHostKeyChecking=ask' if option == 'StrictHostKeyChecking=yes' else option for option in policy]
     for option in policy: args += ['-o', option]
     forwarded = sys.argv[1:]
     # OpenSSH ends its implicit -W command with the next alias. Record

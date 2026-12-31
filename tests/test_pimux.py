@@ -172,7 +172,9 @@ def test_install_exposes_short_command_and_preserves_user_settings(tmp_path):
     config = home / '.config/pimux'
     assert (config / 'macos.py').read_bytes() == (SOURCE / 'lib/macos.py').read_bytes()
     for module in ('theme.py', 'hosts.py', 'host_snapshot.py', 'session_index.py', 'ssh_route.py',
-                   'server_list.py', 'workspace_view.py', 'host_latency.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py', 'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
+                   'home_ui.py', 'saved_servers.py', 'server_editor.py', 'server_list.py', 'workspace_view.py',
+                   'host_latency.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py',
+                   'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
         assert (config / module).read_bytes() == (SOURCE / 'lib' / module).read_bytes()
     theme = config / 'tmux.conf'
     theme.write_text('# pimux-managed: previous theme\n')
@@ -1021,10 +1023,12 @@ def test_empty_manager_creates_only_on_request_and_help_is_read_only(tmp_path, s
         pytest.fail(output.decode(errors="replace")[-1500:])
 
     try:
+        wait_for("会话管理")
         wait_for("暂无会话")
+        assert "▌ + 新建会话".encode() in output and "本机".encode() in output
         assert subprocess.run(["tmux", "list-sessions"], env=env, capture_output=True).returncode != 0
         output.clear()
-        os.write(master, b"n")
+        os.write(master, b"\r")
         wait_for("会话名称")
         wait_for("experiment-v2")
         output.clear()
@@ -1349,7 +1353,7 @@ manager
     process = subprocess.Popen(['bash', '-c', script, 'test', str(SOURCE / 'bin/pimux')],
                                env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
     output = bytearray()
-    pane_x = 28 if columns >= 80 else 2
+    pane_x = 2
     item_x = pane_x + 8
 
     def wait_for(value):
@@ -1554,6 +1558,10 @@ def test_mouse_click_passes_through_tmux_popup_to_manager(tmp_path, server):
         os.write(master, b'/pane-target')
         wait_for(lambda: b'mouse-target' in output and b'[1/1]' in output)
         output.clear()
+        # Click the level header to replace the list with the menu.
+        os.write(master, b'\x1b[<0;10;4M\x1b[<0;10;4m')
+        wait_for(lambda: '菜单'.encode() in output and '调整分屏'.encode() in output)
+        output.clear()
         os.write(master, b'\x1b[<0;10;9M\x1b[<0;10;9m')
         wait_for(lambda: 'PiMux · 调整分屏'.encode() in output)
         os.write(master, b'h')
@@ -1563,7 +1571,7 @@ def test_mouse_click_passes_through_tmux_popup_to_manager(tmp_path, server):
         wait_for(lambda: abs(int(tmux('display-message', '-p', '-t', wanted_pane, '#{pane_width}')) - before_width) == 4)
         output.clear()
         os.write(master, b'\rq')
-        wait_for(lambda: b'mouse-target' in output and b'[1/1]' in output)
+        wait_for(lambda: '会话管理'.encode() in output and '菜单'.encode() in output)
         output.clear()
         # The menu tree starts on popup row 5, below the border and three heading rows.
         from navigation import entries
@@ -1572,6 +1580,9 @@ def test_mouse_click_passes_through_tmux_popup_to_manager(tmp_path, server):
         wait_for(lambda: 'IP 与网络'.encode() in output)
         output.clear()
         os.write(master, b'q')
+        wait_for(lambda: '会话管理'.encode() in output and '菜单'.encode() in output)
+        output.clear()
+        os.write(master, b'\x1b[<0;10;4M\x1b[<0;10;4m')
         wait_for(lambda: b'mouse-target' in output and b'[1/1]' in output)
         os.write(master, b'\x1b[<0;46;5M\x1b[<0;46;5m')
         wait_for(lambda: tmux('list-clients', '-F', '#{window_id}') == wanted)
@@ -2873,8 +2884,8 @@ def test_quick_actions_use_keyboard_without_waiting_for_terminal_probes(server, 
     os.write(master, b":")
     wait_for(lambda: "查找操作".encode() in output)
     os.write(master, "网络 远程\r".encode())
-    wait_for(lambda: "远程服务器".encode() in output.rsplit(b"\x1b[?1049h", 1)[-1]
-             and "暂无服务器".encode() in output)
+    wait_for(lambda: "首页".encode() in output.rsplit(b"\x1b[?1049h", 1)[-1]
+             and "手动添加服务器".encode() in output)
     # This PTY deliberately never responds to discovery. Waiting on it would
     # delay first paint or swallow keys sent while opening a tool.
     assert not any(seq in output for seq in (b"\x1bP+q", b"\x1b[>q", b"\x1b[6n", b"\x1b[?1006$p"))
@@ -2906,7 +2917,7 @@ def test_home_preference_language_and_local_return_without_nested_managers(serve
     run('language', 'wrong', status=2)
     assert run('language') == 'en'
     process, master, _, output = start([launcher], env)
-    wait_for(lambda: b'Remote servers' in output and b'No hosts.' in output)
+    wait_for(lambda: b'Home' in output and b'Add server' in output and '▌'.encode() in output)
     output.clear()
     os.write(master, b'\x10')
     wait_for(lambda: b'Find an action' in output)
@@ -2915,10 +2926,10 @@ def test_home_preference_language_and_local_return_without_nested_managers(serve
     wait_for(lambda: b'Keyboard shortcuts' in output)
     output.clear()
     os.write(master, b'q')
-    wait_for(lambda: b'Remote servers' in output and b'No hosts.' in output)
+    wait_for(lambda: b'Home' in output and b'Add server' in output and '▌'.encode() in output)
     output.clear()
     os.write(master, b'L')
-    wait_for(lambda: '远程服务器'.encode() in output and '暂无服务器'.encode() in output)
+    wait_for(lambda: '首页'.encode() in output and '手动添加服务器'.encode() in output)
     assert run('language') == 'zh'
     output.clear()
     os.write(master, b'\t')
@@ -2926,10 +2937,13 @@ def test_home_preference_language_and_local_return_without_nested_managers(serve
     for _ in range(2):
         output.clear()
         os.write(master, b'b')
-        wait_for(lambda: '远程服务器'.encode() in output and '暂无服务器'.encode() in output)
+        wait_for(lambda: '首页'.encode() in output and '手动添加服务器'.encode() in output)
         output.clear()
         os.write(master, b'\t')
-        wait_for(lambda: '会话管理'.encode() in output)
+        wait_for(lambda: '会话管理'.encode() in output and '本机'.encode() in output)
+    output.clear()
+    os.write(master, b'q')
+    wait_for(lambda: '首页'.encode() in output and '手动添加服务器'.encode() in output)
     os.write(master, b'q')
     assert wait_terminal(process, master) == 0
     assert tmux("list-panes", "-a", "-F", "#{pane_id}:#{pane_pid}") == before

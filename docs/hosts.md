@@ -2,40 +2,48 @@
 
 [简体中文](hosts.zh-CN.md) · [Network paths](networking.md) · [Shortcuts](shortcuts.md)
 
-Use `pimux` on a Mac or `pimux hosts manage` on either platform. Browse aliases locally, open only the servers you need and return to the same list when you detach. Your remote Linux account needs Python 3.10+, a stable `/etc/machine-id`, tmux 3.2+ for session work and permission to allocate a PTY. For resources alone, tmux is optional.
+On Mac, run `pimux` and choose this Mac or a favorite server. On Linux, press `b` in the local manager to open Home. On either platform, `pimux hosts manage --home` opens Home and `pimux hosts manage` opens the full server list.
 
 ## Add your first server
 
-Already using an SSH alias in Terminal or VS Code? Skip straight to `pimux hosts`. Otherwise add a concrete alias in your own `~/.ssh/config`. Replace the example values with details from your administrator.
+### Use an existing SSH alias
 
-```sshconfig
-Host gpu-lab
-    HostName gpu.example.com
-    User researcher
-    Port 22
-```
+Choose **All servers**. Entries labeled **SSH config** come from local OpenSSH and VS Code settings. They may be compute nodes, gateways or aliases you no longer use. Discovery reads files locally. It does not log in, scan subnets or query remote machines.
 
-Verify the host key fingerprint independently with the administrator before accepting it in system SSH. Check `ssh gpu-lab`, then exit the remote shell. PiMux refuses unknown or changed host keys. When the host sits behind another machine, follow the [ProxyJump example](networking.md#connect-through-a-jump-host).
+- Press `/` to search, then `Tab` to keep the match. Press `i` to review the account, destination and jump hosts. `Esc` returns to the list.
+- Press `p` on the machines where you work. If a gateway only forwards traffic, pin the destination behind it.
+- Hide an unused entry with `h`. Press `H` for hidden servers and `h` on a row to restore it. Disconnect an active entry with `d` first. These preferences affect only PiMux on this computer.
+- After editing your SSH settings, press `r` to reload in the background. Existing connections stay bound to their verified destinations. If an address changed, disconnect with `d` before reloading and checking the new route.
 
-```sh
-pimux hosts
-pimux hosts manage
-```
+### Start with an address
 
-Use `/` to narrow the server list and `Enter` to connect. The last successful host is highlighted at the next launch. `p` toggles a local pin. With no search active, `i` previews the configured path and `?` opens help. For an action you cannot remember, press `:` or `Ctrl-P`, type `gpu`, `jump` or `跳板` and choose from the available commands. The server list alone sends no requests to hosts.
+1. On Home, press `a` or choose **Add server**. Paste `researcher@gpu.example.com:2222`. An IP, a Tailscale name or `user@[IPv6]:port` works too.
+2. Press `Enter` to review the address, user and port. The defaults are your local username and port 22. Use `↑↓` or `Tab` to edit the fields or give the machine a memorable display name.
+3. For an internal machine, expand **Jump host and key**. Choose a detected SSH alias or enter `login@gateway.example.com:2222`. For a destination key, enter a file path such as `~/.ssh/id_ed25519`. Never paste a password or private key into this form.
+4. Press `Enter` on **Save server**. Saving writes only the local inventory, normally `~/.config/pimux/hosts.json`. It leaves `~/.ssh/config` untouched and opens no connection. `Esc` cancels.
+5. Check the highlighted server on Home and press `Enter` to connect. For a new manual destination, compare the SHA256 fingerprint shown by OpenSSH with the administrator over a separate channel. Type `yes` only on a match, or `no` to cancel. New confirmations go to `~/.config/pimux/known_hosts`. A changed key blocks login. [Read about OpenSSH host verification](https://man.openbsd.org/ssh_config.5#StrictHostKeyChecking).
 
-After editing SSH config, press `r` in the server list. PiMux reloads aliases in the background and keeps existing connections. Removing a connected alias from disk leaves that connection open. To remove its row, disconnect with `d` and press `r` again. If a destination has changed, check `i` and verify the new host before logging in.
+After disconnecting a manual entry, press `e` to edit or `x` then `y` to remove its local record. This leaves running programs, trusted host keys and public key authorizations in place. Existing SSH aliases and gateways selected from SSH config retain strict verification. For longer chains, see [jump hosts](networking.md#connect-through-a-jump-host).
+
+### What appears on Home
+
+Pins, open connections and the last successful server come first. PiMux fills the remaining places from the saved inventory, usually showing one to three servers. Deliberate pins and active connections always remain available. At launch, PiMux highlights the previous selection and waits for `Enter`. A bar `▌` and a highlighted row mark your selection. A star `★` marks a pin and a dot `●` marks an open connection.
 
 ## Find a running experiment
 
-1. Once connected, select a session. Press `→` to expand its panes. Search with `/` and words such as `vision tail` to reveal even an unfocused log pane. Each word must match the session or the same pane's metadata. No terminal output is searched. Press `Tab` to keep the match without opening it.
-2. Press `g` for memory and GPUs. Check the session name, pane ID and program at the top, then press `Enter` to attach. Press `g` again to return without attaching. Use `G` to compare connected hosts.
-3. While attached, use the host's tmux bindings. Detach with the remote prefix followed by `d`, usually `Ctrl-b` then `d` on stock tmux or `Ctrl-a` then `d` in a PiMux workspace. The picker shows the prefix when available.
-4. Press `←` to collapse a session and again to select the host. You can connect another host or press `d` on the host row to disconnect. `q` exits the picker and closes its connections.
+A remote Linux account needs Python 3.10+ and a stable `/etc/machine-id`. Session work also requires tmux 3.2+ and permission to allocate a PTY. For resources alone, tmux is optional.
+
+1. Check `SSH / server name` at the top. The list contains that machine’s sessions. `Enter` opens one directly. `→` shows only that session’s panes. The first time you open it, the list selects the active pane. Go back with `←` and reopen it to resume at the same pane if it still exists.
+2. Use `/` and words such as `vision tail` to match a session, window, command or path. Each word must match the session or the same pane’s metadata. No terminal output is searched. `Tab` selects a match without attaching. `Esc` restores the original selection.
+3. Press `g` for memory and GPUs. Check the session, pane and program at the top, then press `Enter` to attach. Press `g` again to return. `G` compares connected hosts.
+4. While attached, use the remote tmux prefix, then `d` to detach. The prefix is usually `Ctrl-b` on stock tmux or `Ctrl-a` in a PiMux workspace. The picker shows the prefix when available.
+5. In the picker, `←` or `Esc` goes back one level. Press `b` to switch machines at Home. `Tab` opens local sessions and `b` returns Home with SSH connections intact. Press `d` on a server to disconnect it. Press `q` on Home to exit and close this picker’s connections.
+
+Press `:` or `Ctrl-P` to search actions such as `gpu`, `jump` or `跳板`.
 
 ### Can't see your sessions?
 
-Press `s` on the connected server row. A standard SSH profile starts on `pimux`. Plain `tmux` normally uses `default`. Switching checks the other socket without creating a session, changing SSH settings or starting a new server. Disconnecting resets the selection. Check host, user and socket before creating another session with the same name.
+Press `s` in the session list or on the connected server row. A standard SSH profile starts on `pimux`. Plain `tmux` normally uses `default`. Switching checks the other socket without creating a session, changing SSH settings or starting a new server. Disconnecting resets the selection. Check host, user and socket before creating another session with the same name.
 
 ### Create, split and close
 

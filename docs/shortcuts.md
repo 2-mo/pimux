@@ -4,16 +4,24 @@
 
 Check the current screen first. The letters below work outside text input. `Esc` cancels search or returns one level. In an attached shell, normal typing goes to the running program.
 
-## Server list
+## Home and servers
 
-Open with `pimux hosts manage`. Fresh Mac installations start here.
+On Mac, run `pimux`. On Linux, press `b` in the local manager. Use `pimux hosts manage` to start in the full list.
+
+| Key | Action |
+| --- | --- |
+| `a` | Add a server. Paste `user@host:port`, press `Enter` to review and press it again to save. |
+| `e` / `x` | Edit a disconnected manual entry / remove its local record after `y`. |
+| `h` / `H` | Hide a disconnected entry / show hidden entries. Use `h` there to restore a server. |
+
+## Choose a server
 
 | Key | Action |
 | --- | --- |
 | `↑` `↓` or `k` `j` | Select a row. The mouse wheel scrolls. |
 | `Home` `End` or `PgUp` `PgDn` | Jump to an end or move by a page. |
 | `/` | Filter names, aliases, IDs or configured addresses. During search, `Tab` keeps the match and `Ctrl-U` clears the text. |
-| `Enter` | Connect or return to sessions. On a connected empty host, prompt for a name. |
+| `Enter` | Connect or return to sessions. An empty list offers **New session**. |
 | `:` or `Ctrl-P` | Search actions in English or Chinese for the selected host, session or pane. |
 | `p` | Pin or unpin this host on this computer. |
 | `i` / `t` | Preview the configured route / time a direct TCP connection. |
@@ -21,7 +29,7 @@ Open with `pimux hosts manage`. Fresh Mac installations start here.
 | `s` / `d` | On a connected host, switch tmux sockets / disconnect and leave jobs running. |
 | `r` | In the server list, reload SSH aliases and refresh the current connection. In a panel, refresh its contents. |
 | `L` / `?` | Switch language / show keyboard help. |
-| `Tab` / `q` | Close links and open local sessions / leave the picker. |
+| `Tab` / `q` | From Home, open local sessions and keep SSH connected / quit at Home. |
 | `o` | Open local proxy settings on macOS. |
 
 ## Remote sessions and panes
@@ -29,10 +37,11 @@ Open with `pimux hosts manage`. Fresh Mac installations start here.
 | Key | Action |
 | --- | --- |
 | `/` | Find a session, window, command, directory or ID. Separate terms with spaces. `Tab` keeps the result for further actions. |
-| `→` / `←` | Expand panes / collapse and return to hosts. |
+| `→` / `←` | View one session’s panes / go back one level. |
 | `Enter` | Attach to a session or pane, including from its resource view. |
 | `g` / `r` | Open or leave resources / request a new snapshot. |
 | `G` | Compare hosts. `g` opens the highlighted host's details. `Enter` selects its sessions. |
+| `b` / `s` | Return Home to switch machines / check the other tmux socket. |
 | `n` | Create a detached session. Press `Enter` again to attach. |
 | `v` / `-` | On a pane, split left/right or top/bottom. |
 | `x` | On a session, review the closure. `y` ends the whole session. `Esc` cancels. |
@@ -51,7 +60,7 @@ Run `pimux local` on either system. Linux opens here by default.
 | `d` / `Ctrl-D` | Preview a window / preview a result while searching. |
 | `n` / `p` | Create a session / pin or unpin one. |
 | `Enter` / `x` | Open the selection / review what will close. |
-| `b` / `g` / `f` | Remote servers / local GPU / disk usage. |
+| `b` / `g` / `f` | Home and servers / local GPU / disk usage. |
 | `i` / `t` / `o` / `e` | Local IPs / ports / proxy / environment. |
 | `?` / `q` | Help / return or quit. |
 

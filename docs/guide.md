@@ -19,7 +19,7 @@ PiMux is a workspace inside your existing terminal or SSH connection; it is not 
 
 ## Everyday commands
 
-Use `:` or `Ctrl-P` to search available actions by name. The main interface and `Ctrl-a h` share a tree grouped into **Workspace, Resources, Network and Settings**, with small built-in symbols. In wide terminals, the home screen shows the menu beside the session list; narrow terminals show one area at a time. `Tab` switches areas, arrows select or expand, and Enter opens an item. Clicking also works. The existing e / o / g / f / t / i / ? home shortcuts still open tools directly, and `q` returns to the same session selection and search. The commands below are optional shortcuts.
+Press `Tab` in the local manager to swap the session list for the menu. All widths show one list at a time. Use arrows to select or expand, `Enter` to open and `Tab` to return to sessions. The menu and `Ctrl-a h` group tools into **Workspace, Resources, Network and Settings**. Press `:` or `Ctrl-P` to search actions, or use `e`, `o`, `g`, `f`, `t`, `i` and `?` directly.
 
 ```bash
 pimux local           # Session manager; never creates a session implicitly
@@ -75,7 +75,7 @@ After upgrading, open a new window with `Ctrl-a c` to enable reporting in a new 
 
 Press `/` in the manager to list individual panes across projects, including panes that are not focused. Search by session, window, foreground program name or directory, and press Enter or click a result to jump directly to that pane. A label such as `2.1:train` means window 2, pane 1. Left/Right moves the search cursor, Home/End jumps to either end, Backspace/Delete edits at the cursor, and Ctrl-U clears the query. Esc clears the search. Returning from another tool preserves the selected pane and query.
 
-Choose **Workspace → Arrange panes** from the home screen or `Ctrl-a h`. The home screen targets the selected window or search result; the action menu targets your current pane. Equal columns, equal rows, tiling and swapping panes are available in one place. Choose **Adjust size**, then hold the arrows to resize continuously; Enter or Esc finishes resizing. Tab changes the target pane, and q returns. Layout changes apply to everyone viewing that window; running programs keep their processes. Pane focus follows tmux's shared window behavior.
+Choose **Workspace → Arrange panes** from the local manager’s `Tab` menu or `Ctrl-a h`. The local manager targets your selected window or search result. The action menu targets the current pane. Equal columns, equal rows, tiling and swapping panes are available in one place. Choose **Adjust size**, then hold the arrows to resize continuously; Enter or Esc finishes resizing. Tab changes the target pane, and q returns. Layout changes apply to everyone viewing that window; running programs keep their processes. Pane focus follows tmux's shared window behavior.
 
 A full-screen program that crashes can leave mouse reporting on, so moving or scrolling the mouse types sequences such as `35;40;61M` at the prompt. PiMux shells turn mouse reporting off at every prompt, keeping the last exit status. For a shell started before this was installed, or one still stuck on the alternate screen, choose **Workspace → Reset mouse / screen modes** in `Ctrl-a h`. It applies only at a shell prompt: it restores the normal screen and cursor, and presses Ctrl-C to clear the typed sequences. A running program keeps its own modes.
 

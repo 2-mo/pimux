@@ -21,6 +21,10 @@ from ssh_discovery import inspected_configuration
 
 
 def configuration_digest(host):
+    if 'jump' in host:
+        from saved_servers import materialize
+        with tempfile.TemporaryDirectory(prefix='pimux-digest-', dir='/tmp') as directory:
+            return materialize(host, directory)[1]
     config = inspected_configuration(host['ssh_config']) if 'ssh_config' in host else None
     return hashlib.sha256(json.dumps([host, config], sort_keys=True).encode()).hexdigest()
 
@@ -62,7 +66,10 @@ def connection(host, tty=None, key_only=None, *, restore_terminal=True, workspac
         root = Path(directory)
         selected = host.copy()
         jump_config = None
-        if 'ssh_config' in host:
+        if 'jump' in host:
+            from saved_servers import materialize
+            selected, _ = materialize(host, root, selected_identity=bool(key_only))
+        elif 'ssh_config' in host:
             if key_only:
                 selected['ssh_config'], jump_config, _ = inspected_configuration(host['ssh_config'], root, selected_identity=True)
             else:
@@ -76,9 +83,18 @@ def connection(host, tty=None, key_only=None, *, restore_terminal=True, workspac
         env = {**os.environ, 'PIMUX_SSH_LOG_DIR':directory, 'PIMUX_SSH_WRAPPER':str(wrapper), 'PIMUX_SSH_DEPTH':'0', 'PIMUX_INTERACTIVE_AUTH':'0'}
         # Clear inherited policy inputs before setting this connection's values.
         env.pop('PIMUX_SSH_JUMP_CONFIG', None)
+        env.pop('PIMUX_CONFIRM_NEW_HOST', None)
         if jump_config: env['PIMUX_SSH_JUMP_CONFIG'] = jump_config
         argv = [str(wrapper), *hosts.ssh_command(selected, workspace=workspace)[1:]]
         if tty:
+            if workspace and 'jump' in host and not key_only and not host['node_id']:
+                # Only a user-opened, unbound manual profile may ask the
+                # terminal to verify a first key. All other paths stay strict.
+                known = Path.home() / '.config/pimux/known_hosts'
+                known.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                if known.is_symlink() or (known.exists() and not known.is_file()):
+                    raise ValueError('Unsafe PiMux known_hosts file')
+                env['PIMUX_CONFIRM_NEW_HOST'] = 'destination' if host['jump_config'] else 'manual'
             askpass = root / 'askpass'
             askpass.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' -I -S ' +
                               shlex.quote(str(Path(__file__).with_name('ssh_askpass.py'))) + ' "$@"\n')

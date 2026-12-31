@@ -4,7 +4,7 @@ Find a Linux server, check GPU memory, and step back into a running tmux pane fr
 
 [Website](https://2-mo.github.io/pimux/) · [Quick start](docs/quickstart.md) · [Keyboard shortcuts](docs/shortcuts.md) · [简体中文](docs/README.zh-CN.md)
 
-![PiMux with a server list, a running experiment and a log pane selected](docs/screenshots/servers.svg)
+![PiMux Home with local sessions, two favorite servers and an Add server option](docs/screenshots/servers.svg)
 
 ## Install
 
@@ -14,7 +14,7 @@ The examples below install **current main**. The [Linux stable release](https://
 
 Already using `pimux-preview`? Run `brew update && brew upgrade 2-mo/pimux/pimux-preview` to stay on Homebrew. Check `type -a pimux` if an older command still opens.
 
-Use an Apple silicon Mac with macOS 15+, Git and [Homebrew](https://brew.sh/). The installer opens the server picker in an interactive terminal.
+Use an Apple silicon Mac with macOS 15+, Git and [Homebrew](https://brew.sh/). The installer opens Home in an interactive terminal.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh -o install-pimux.sh &&
@@ -36,12 +36,14 @@ Open a new terminal or run `export PATH="$HOME/.local/bin:$PATH"`. See [installa
 
 | On a Mac | On a Linux host |
 | --- | --- |
-| Run `pimux`. Search your existing SSH aliases with `/`. | Run `pimux` to browse, or `pimux -n vision` to start a project. |
-| `Enter` connects. Search a session, directory or command with `/`. | Use `/` to find a pane, `d` to preview it and `Enter` to open it. |
-| `g` shows this host's resources. `G` compares connected hosts. | Press `Ctrl-a`, release it, then `g` for the local GPU dashboard. |
+| Open `pimux`. Choose this Mac, a favorite or **All servers**. | Run `pimux` to browse, or `pimux -n vision` to start a project. |
+| Press `p` to pin an SSH alias or `a` to [add a server](docs/hosts.md). | Use `/` to find a pane, `d` to preview it and `Enter` to open it. |
+| `Enter` connects. Use `/` to search, `→` to view panes and `g` for resources. | Press `Ctrl-a`, release it, then `g` for the local GPU dashboard. |
 | `Enter` attaches. Detach with the remote tmux binding, commonly `Ctrl-b` then `d`. | `Ctrl-a` then `d` detaches. Run `pimux -n vision` to return. |
 
-Use `pimux local` or `pimux hosts manage` on either platform. Set your default with `pimux home local`, `pimux home servers` or `pimux home auto`. Change language with `pimux language zh` or `pimux language en`.
+Each screen has one selection. `Esc` goes back a level. Press `b` to switch machines at Home or `G` to compare connected GPUs. `Tab` opens local sessions while Home keeps the SSH connections open.
+
+Use `pimux local` or `pimux hosts manage --home` on either platform. Set your default with `pimux home local`, `pimux home servers` or `pimux home auto`. Change language with `pimux language zh` or `pimux language en`.
 
 Browsing server names stays local. Each connection uses system OpenSSH. A remote workspace needs Linux, Python 3.10+, tmux 3.2+ and a verified SSH host key. PiMux runs its helper in memory. Detaching keeps processes on the host. Closing a shared session ends its programs for all clients.
 

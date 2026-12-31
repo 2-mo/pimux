@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Start on servers on Mac and local sessions on Linux. Choose with `pimux home` and `pimux language`. Find actions by name with `:` or `Ctrl-P`.
+- Open Home on Mac with local sessions, favorite servers and a separate list of SSH aliases. Keep authenticated connections open when visiting local sessions.
+- Show a single list of sessions or panes at every width. Keep the selected machine visible and restore the cursor when going back.
+- Add, edit and remove manual server entries inside PiMux. Support jump hosts, optional identity paths, explicit first-key verification and hide/restore for discovered servers.
+- Start on local sessions on Linux. Choose with `pimux home` and `pimux language`. Find actions by name with `:` or `Ctrl-P`.
 - Read all pane metadata in a single tmux listing, reuse the local renderer while navigating and redraw only changed rows. Add `pimux ls --json` and `pimux doctor --json`.
 - Pin servers, reload SSH aliases with `r`, search a specific remote pane, switch sockets and compare connected GPUs. Reuse the verified connection for resource reads and keep the attachment target visible.
 - Attach to independent windows from several tabs. Collect only the exiting client’s temporary view after a detach or link loss, preserving the last surviving copy of its windows.

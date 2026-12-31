@@ -272,6 +272,25 @@ def test_real_proxyjump_uses_openssh_configuration_and_verified_keys(endpoints, 
                 assert workspace.process is master
             finally:
                 workspace.close()
+            if gateway_key == 'known':
+                # A saved destination may reuse a discovered gateway. The
+                # destination has its own identity and host-key record.
+                from saved_servers import record
+                from types import SimpleNamespace
+                trust = Path.home() / '.config/pimux/known_hosts'
+                trust.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                trust.write_text(f'[{beta_ip}]:2222 {public}\n')
+                gateway = ssh_discovery.resolve_alias('gateway', [config])
+                saved = record(dict(address=beta_ip, user='fixture', port='2222', name='via gateway',
+                                    identity_file=manifest['hosts'][1]['identity_file'], jump='gateway'),
+                               {'gateway': SimpleNamespace(host=gateway)})
+                workspace = Workspace(saved)
+                try:
+                    assert workspace.open()['identity'][0] == manifest['hosts'][1]['node_id']
+                    assert workspace.peer_key == row['host_key']
+                finally:
+                    workspace.close()
+                assert trust.read_text() == f'[{beta_ip}]:2222 {public}\n'
         else:
             assert row['status'] == 'host_key_error' and row['snapshot'] is None, row
             assert 'Jump 1 (gateway)' in row['reason'], row
@@ -478,11 +497,14 @@ def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, t
         send(b'b')
         expect('Fixture beta')
         send(b'\x1b[B\r')
+        expect('SSH  /')
+        expect('Sessions')
         expect('shared')
         send(b'n')
         expect('New session on')
         send(b'dashboard-test\r')
-        expect('dashboard-test  $')
+        expect('SSH  /')
+        expect('dashboard-test')
         send(b'\r')
         wait_attached()
         initial = remote('display-message', '-p', '-t', '=dashboard-test:', '#{pane_pid}')
@@ -497,7 +519,8 @@ def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, t
         expect('Fixture beta')
         assert remote('display-message', '-p', '-t', '=dashboard-test:', '#{pane_pid}') == initial
         send(b'\r')
-        expect('dashboard-test  $')
+        expect('SSH  /')
+        expect('dashboard-test')
         ordering = remote('list-panes', '-a', '-F', '#{session_name}').splitlines()
         # Reconnecting selects the first session, not its parent host row.
         send(b'\x1b[B' * ordering.index('dashboard-test') + b'\x1b[C\x1b[Bv')
@@ -511,8 +534,11 @@ def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, t
         send(b'x')
         expect('Close session and its programs?')
         send(b'y')
+        expect('SSH  /')
         expect('Fixture beta')
         assert remote('list-sessions', '-F', '#{session_name}') == 'shared'
+        send(b'q')
+        expect('Home')
         send(b'q')
         expect('Session manager')
         send(b'q')
@@ -600,7 +626,7 @@ def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_p
         wait_for(lambda: b'Remote servers' in output)
         output.clear()
         os.write(master, b'\r')
-        wait_for(lambda: b'Remote servers' in output and b'shared  $0' in output)
+        wait_for(lambda: b'SSH  /' in output and b'Sessions' in output and b'shared' in output)
         output.clear()
         os.write(master, keys)
         wait_for(lambda: len(remote('list-clients', '-F', '#{client_name}').splitlines()) == count)
@@ -626,10 +652,10 @@ def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_p
         for _, master, _, output in clients:
             output.clear()
             os.write(master, b'\x02d')
-        wait_for(lambda: all(b'Remote servers' in output and b'shared  $0' in output
+        wait_for(lambda: all(b'SSH  /' in output and b'Fixture alpha' in output and (b'Sessions' in output or b'Panes' in output)
                              for _, _, _, output in clients))
-        for process, master, _, _ in clients:
-            os.write(master, b'q')
+        for process, master, _, output in clients:
+            os.write(master, b'qqq' if b'Panes' in output else b'qq')
             assert wait_terminal(process, master) == 0
         assert remote('list-sessions', '-F', '#{session_name}') == 'shared'
         assert remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}') == initial
@@ -641,3 +667,100 @@ def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_p
             os.close(master)
             os.close(slave)
         remote('kill-window', '-t', extra)
+
+
+
+
+def test_manual_server_first_key_local_roundtrip_and_changed_key(endpoints, tmp_path):
+    """Use real OpenSSH, an empty HOME and a normal 80x24 terminal."""
+    import fcntl
+    import select
+    import struct
+    import termios
+    from tests.test_pimux import wait_terminal
+    manifest, _, _ = endpoints
+    host = manifest['hosts'][0]
+    config = Path.home() / '.config/pimux'
+    known = config / 'known_hosts'
+    ssh = Path.home() / '.ssh'
+    ssh.mkdir(mode=0o700)
+    original = '# unrelated user configuration\n'
+    (ssh / 'config').write_text(original)
+    master, slave = os.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+    mode = termios.tcgetattr(slave)
+    env = dict(os.environ, TERM='xterm-256color', TMUX_TMPDIR=str(tmp_path), PIMUX_HOME_VIEW='servers')
+    # Model a local workstation even if the fixture runner itself uses SSH.
+    for name in ('SSH_TTY', 'SSH_CONNECTION'):
+        env.pop(name, None)
+    process = subprocess.Popen([str(ROOT / 'bin/pimux')], env=env, stdin=slave, stdout=slave,
+                               stderr=slave, start_new_session=True)
+    output = bytearray()
+
+    def see(keys, *labels):
+        if keys:
+            output.clear()
+            os.write(master, keys)
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            if all(label.encode() in output for label in labels):
+                return
+            if select.select([master], [], [], .05)[0]:
+                output.extend(os.read(master, 65536))
+        pytest.fail(str(labels) + output.decode(errors='replace')[-1800:])
+
+    def masters():
+        # The SSH master is in its own process group, directly under the picker.
+        tree = subprocess.check_output(['ps', '-axo', 'pid=,ppid=,comm='], text=True)
+        rows = [line.split(None, 2) for line in tree.splitlines()]
+        family = {str(process.pid)}
+        for _ in range(8):
+            family.update(pid for pid, parent, _ in rows if parent in family)
+        return {pid for pid, _, comm in rows if pid in family and Path(comm).name == 'ssh'}
+
+    try:
+        see(b'', 'Home', 'Add server')
+        see(b'a', 'Add server', 'Address')
+        target = f'fixture@127.0.0.1:{host["port"]}'
+        see(target.encode() + b'\t\t\t\t\r', 'Jump host', 'Key file')
+        see(b'\t' + host['identity_file'].encode() + b'\r', 'Save locally')
+        see(b'\r', 'Home', 'Saved.', '127.0.0.1')
+        inventory = hosts.read_config(config / 'hosts.json')
+        assert len(inventory) == 1 and inventory[0]['port'] == host['port']
+        assert not known.exists() and (ssh / 'config').read_text() == original
+        assert fetch(inventory)[0]['status'] == 'host_key_error'
+        assert not known.exists()
+        see(b'\r', 'SHA256:', 'yes/no')
+        see(b'no\r', 'Home', 'verification failed')
+        assert not known.exists() or not known.read_bytes()
+        see(b'\r', 'SHA256:', 'yes/no')
+        see(b'yes\r', 'SSH  /', 'Sessions', 'shared')
+        assert known.is_file() and known.read_bytes()
+        assert not (ssh / 'known_hosts').exists()
+        saved = known.read_bytes()
+        alive = masters()
+        assert alive
+        see(b'\t', 'Session manager', 'Local')
+        assert masters() == alive
+        see(b'b', 'Home', 'Connected')
+        see(b'\x1b[B\r', 'SSH  /', 'Sessions', 'shared')
+        assert masters() == alive and known.read_bytes() == saved
+        see(b'b', 'Home', 'Connected')
+        see(b'd', 'Home', '127.0.0.1')
+        assert not masters() & alive
+        # A changed key must fail without prompting for replacement, even
+        # during a deliberately initiated interactive workspace connection.
+        other = Path(host['known_hosts']).read_text().splitlines()[1].split(' ', 1)[1]
+        wrong = f'[127.0.0.1]:{host["port"]} {other}\n'
+        known.write_text(wrong)
+        see(b'\r', 'Home', 'verification failed')
+        assert b'yes/no' not in output and known.read_text() == wrong
+        os.write(master, b'q')
+        assert wait_terminal(process, master) == 0 and termios.tcgetattr(slave) == mode
+        assert (ssh / 'config').read_text() == original
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            wait_terminal(process, master, timeout=8)
+        os.close(master)
+        os.close(slave)

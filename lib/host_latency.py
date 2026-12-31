@@ -29,6 +29,8 @@ def tcp(address, port):
 
 def measure(host, cancel, config):
     from hosts import exchange
+    if host.get('jump'):
+        return 'proxy', None
 
     def run(args):
         status, out, _ = asyncio.run(exchange(args, b'', 3, cancel=cancel))
@@ -68,7 +70,7 @@ def probe(host, cancel=None):
                     config, digest = inspected_configuration(host['ssh_config'], directory)
                 except (OSError, ValueError):
                     return 'unavailable', None, time.time()
-            identity = [host['host_id'], host.get('address'), host.get('port'), host.get('alias'), digest]
+            identity = [host['host_id'], host.get('address'), host.get('port'), host.get('alias'), host.get('jump'), digest]
             key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
             return cached_probe(state, key, host, cancel, config)
 

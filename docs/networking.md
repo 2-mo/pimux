@@ -17,7 +17,11 @@ PiMux asks the local system OpenSSH client to evaluate the inspected config with
 
 ## Connect through a jump host
 
-For a Linux machine reachable only through a gateway, adapt this example in `~/.ssh/config`. Replace all example hosts, ports and accounts. Verify the host key for each hop independently before accepting it in SSH.
+For a single jump, press `a` on Home. Enter the **destination** first. Use `Tab` to reach **Jump host and key**, press `Enter` and choose an existing gateway alias or type `login@gateway.example.com:2222`. The key field is for the destination. A selected gateway alias uses its own OpenSSH settings. Save, press `i` and check both accounts before connecting.
+
+A Tailscale IP or MagicDNS name can be the destination or the first hop. Use a name that the connecting side can resolve. For example, a gateway can reach a private lab hostname that your Mac cannot resolve directly.
+
+For an existing OpenSSH workflow or a longer chain, adapt this example in `~/.ssh/config`. Replace all example hosts, ports and accounts. Verify the host key for each hop independently before accepting it in SSH.
 
 ```sshconfig
 Host edge

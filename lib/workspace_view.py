@@ -52,23 +52,6 @@ def latency_text(view, hid):
             'proxy': tr('proxy', '经代理')}.get(status, '—')
 
 
-def host_line(view, row, width):
-    hid = row.key[0]
-    focus = view.selected[0] == hid
-    active = focus and not view.in_sessions
-    line = Text('▌ ' if focus else '  ', style=FOCUS if active else '')
-    if hid in view.trees:
-        line.append('● ', style=SUCCESS)
-    elif hid in view.errors:
-        line.append('! ', style='bold red')
-    else:
-        line.append('○ ', style=MUTED_STYLE)
-    if hid in view.preferences.pinned:
-        line.append('★ ', style=WARN)
-    line.append(row.title, style=ACCENT if focus and not active else '')
-    return pair(line, Text(latency_text(view, hid), style=MUTED_STYLE), width)
-
-
 def session_line(view, row, width):
     focused = row.key == view.selected
     label = Text(('▌ ' if focused else '  ') + row.title, style=FOCUS if focused else '')
@@ -91,36 +74,6 @@ def location(host):
     return safe_text(host.get('user', '')) + '@' + safe_text(host['address']) + '  ·  ' + str(host.get('port', 22))
 
 
-def welcome():
-    return [
-        Text(tr('No hosts. Add an SSH alias to get started.', '暂无服务器。添加一个 SSH 别名即可开始。'), style='bold'),
-        Text(''),
-        Text(tr('Example in ~/.ssh/config', '~/.ssh/config 示例'), style=ACCENT),
-        Text('  Host lab'),
-        Text('      HostName server.example.com'),
-        Text('      User researcher'),
-        Text(''),
-        Text(tr('Verify the host key with your administrator before the first login.',
-                '首次登录前，请向管理员核对主机密钥指纹。')),
-        Text(tr('Check ssh lab, then press r to reload aliases.', '用 ssh lab 确认可以登录，再按 r 刷新别名。')),
-        Text(tr('Use pimux hosts discover to review aliases.', '运行 pimux hosts discover 检查别名。'), style=MUTED_STYLE),
-    ]
-
-
-def offline(view, hid):
-    host = view.links[hid].host
-    lines = [Text(location(host), style=MUTED_STYLE), Text('')]
-    if hid in view.errors:
-        lines += [Text(safe_text(view.errors[hid]), style='red'),
-                  key_hints([('i', tr('diagnose', '查看原因')), ('Enter', tr('reconnect', '重新连接'))])]
-    else:
-        lines += [Text(tr('Ready to connect', '等待连接'), style='bold'),
-                  Text(tr('Choose a server, then press Enter to see sessions.', '按 Enter 连接，查看这台服务器上的会话。')),
-                  Text(''), key_hints([('p', tr('pin or unpin', '置顶或取消')), ('t', tr('TCP timing', '测 TCP 延迟'))]),
-                  key_hints([('g', tr('check resources', '查看资源')), ('i', tr('details', '详情'))])]
-    return lines
-
-
 def dashboard_actions(view):
     """Only offer actions supported by the current host, session or pane."""
     from navigation import Entry, GROUPS
@@ -129,7 +82,9 @@ def dashboard_actions(view):
     def add(key, identity, en, zh, group='workspace'):
         nodes.append(Entry(identity, group, key, en, zh))
 
-    if view.selected:
+    if view.section == 'hidden' and not view.in_sessions:
+        add('h', 'restore', 'Restore hidden server', '恢复隐藏服务器', 'network')
+    elif view.selected:
         hid, sid, _, pane = view.selected
         connected = hid in view.trees
         if sid:
@@ -145,16 +100,21 @@ def dashboard_actions(view):
         if view.trees:
             add('G', 'compare', 'Compare GPU memory on connected hosts', '比较已连接服务器的空闲显存', 'resources')
         add('i', 'route', 'SSH details, ProxyJump and Tailscale', '连接详情、跳板与 Tailscale', 'network')
-        if not sid:
+        if not view.in_sessions:
+            if not connected:
+                if 'jump' in view.links[hid].host:
+                    add('e', 'edit', 'Edit saved server', '编辑手动添加的服务器', 'network')
+                    add('x', 'remove', 'Remove saved entry', '移除手动添加的服务器', 'network')
+                add('h', 'hide', 'Hide from server list', '隐藏服务器', 'network')
             if hid in view.preferences.pinned:
                 add('p', 'unpin', 'Unpin server', '取消置顶服务器', 'network')
             else:
                 add('p', 'pin', 'Pin server', '置顶服务器', 'network')
             add('t', 'latency', 'Time direct TCP connection', '测量直连 TCP 延迟', 'network')
             if connected:
-                add('s', 'socket', 'Switch tmux socket', '切换会话套接字')
                 add('d', 'disconnect', 'Disconnect and keep programs', '断开连接，保留程序', 'network')
         if connected:
+            add('s', 'socket', 'Switch tmux socket', '切换会话套接字')
             if sid:
                 add('r', 'refresh', 'Refresh sessions', '刷新会话列表')
             add('n', 'create', 'New session', '新建会话')
@@ -162,13 +122,17 @@ def dashboard_actions(view):
             add('v', 'split-horizontal', 'Split left / right', '左右分屏')
             add('-', 'split-vertical', 'Split top / bottom', '上下分屏')
         elif sid:
-            add('→', 'expand', 'Show panes', '展开分屏')
+            add('→', 'expand', 'Show panes', '查看分屏')
             add('x', 'close', 'Close session (confirm)', '关闭会话（需确认）')
         if sid:
             add('←', 'back', 'Go back one level', '返回上一级')
     if not view.in_sessions:
+        add('a', 'add', 'Add server manually', '手动添加服务器', 'network')
+        add('H', 'hidden', 'Show hidden servers', '查看已隐藏的服务器', 'network')
         add('r', 'refresh', 'Refresh SSH aliases and current sessions', '刷新 SSH 别名和当前会话', 'network')
-    add('Tab', 'local', 'Local sessions (disconnect SSH)', '回到本机会话（断开 SSH）')
+    if not view.at_home:
+        add('b', 'home', 'Home and active servers', '回首页切换服务器')
+    add('Tab', 'local', 'Local sessions', '本机会话')
     if sys.platform == 'darwin':
         add('o', 'proxy', 'Local proxy settings', '本机代理设置', 'network')
     add('L', 'language', 'Language / 语言', 'Language / 语言', 'settings')
@@ -179,12 +143,16 @@ def dashboard_actions(view):
 def help_lines():
     groups = [
         (tr('Servers', '服务器'), [
+            ('b', tr('Home · local sessions, favorites and open connections', '回首页，选择本机、常用服务器或已连接的服务器')),
+            ('a', tr('Save an address, account, port, jump host or key path', '手动添加地址、账号、端口、跳板机或密钥路径')),
+            ('e  x', tr('Edit or remove a manual entry after disconnecting', '断开后编辑或移除手动添加的服务器')),
+            ('h  H', tr('Hide a server or show hidden entries to restore', '隐藏服务器或打开隐藏列表以恢复')),
             ('↑ ↓  j k', tr('Move selection. Home / End and PgUp / PgDn jump.', '移动选择。Home / End 跳转首尾，PgUp / PgDn 翻页。')),
             ('/', tr('Search names, SSH aliases, addresses or IDs', '搜索名称、SSH 别名、地址或 ID')),
             ('Tab', tr('Keep a search match without opening it', '搜索时保留选中项，退出输入')),
             ('Enter', tr('Connect or return to the last selected session', '连接或回到上次选择的会话')),
             (':  Ctrl-P', tr('Find an action in English or Chinese', '用中文或英文查找操作')),
-            ('p', tr('Pin this server locally', '在本机置顶服务器')),
+            ('p', tr('Pin a server to Home or unpin it', '收藏到首页或取消收藏')),
             ('r', tr('Reload SSH aliases and refresh the current connection', '重新读取 SSH 别名，刷新当前连接的会话')),
             ('t', tr('Measure TCP time on request. Jump hosts are skipped.', '按需测量 TCP 延迟。经跳板机的连接会跳过。')),
             ('i', tr('SSH hops, Tailscale and configured forwards', '查看 SSH 跳板、Tailscale 与端口转发配置')),
@@ -192,12 +160,12 @@ def help_lines():
             ('s', tr('Switch between the configured and native tmux socket', '切换当前配置与原生 tmux 套接字')),
             ('d', tr('Disconnect SSH and keep remote programs running', '断开 SSH，保留远端程序')),
             ('L', tr('Switch to 简体中文', '切换至 English')),
-            ('Tab', tr('Close remote links and return to local work', '断开远程连接，转到本机工作区')),
+            ('Tab', tr('Open local sessions. The Home picker keeps SSH connected.', '打开本机会话。首页保留已打开的 SSH 连接。')),
         ]),
         (tr('Sessions and panes', '会话与分屏'), [
             ('/', tr('Match session, window, program, path or ID', '搜索会话、窗口、程序、路径或 ID')),
             ('Enter', tr('Attach to the selected session or pane', '进入选中的会话或分屏')),
-            ('→  ←', tr('Expand panes, collapse, then return to servers', '展开分屏、收起、返回服务器')),
+            ('→  ←', tr('View one session’s panes or go back one level', '查看选中会话的分屏，或返回上一级')),
             ('g', tr('Resources. Refresh with r or return with g', '查看资源，按 r 刷新，按 g 返回')),
             ('n', tr('Create a named session', '新建会话')),
             ('v  -', tr('Split selected pane left/right or top/bottom', '将选中的分屏左右拆分或上下拆分')),
@@ -234,7 +202,7 @@ def selected_work(view, hid):
 def selection_detail(pane):
     if not pane:
         return ''
-    return '  ·  '.join(safe_text(v) for v in (pane[0], pane[1], *pane[4:7]) if v)
+    return '  ·  '.join(safe_text(v) for v in dict.fromkeys(pane[4:7]) if v)
 
 
 def work_heading(view, hid, width):
@@ -295,7 +263,7 @@ def detail_lines(view, hid):
             session, pane = selected_work(view, hid)
             if session:
                 lines += [Text(''), Text(session['id'] + '  ' + safe_text(session['name']), style=ACCENT),
-                          Text(selection_detail(pane))]
+                          Text((f'{pane[0]}  {pane[1]}  ·  ' if pane else '') + selection_detail(pane))]
     lines += [Text(''), *route_lines(view)]
     if hid in view.latencies:
         minutes = max(0, int((time.time() - view.latencies[hid][2]) / 60))
@@ -391,34 +359,32 @@ def footer(view, width):
     if view.editing:
         return hints([('Enter', tr('open', '进入')), ('Tab', tr('select', '选中')), ('↑↓', tr('choose', '选择')),
                       ('Esc', tr('restore', '还原')), ('Ctrl-U', tr('clear', '清空'))], width)
-    pairs = []
-    if view.selected:
-        hid, sid, _, pane = view.selected
-        connected = hid in view.trees
-        action = tr('connect', '连接')
-        if connected:
-            action = tr('attach', '进入') if sid else tr('sessions', '会话')
-            if not view.trees[hid]['sessions']:
-                action = tr('create', '新建')
-        pairs = [('Enter', action), ('/', tr('search', '搜索')), ('g', tr('resources', '资源'))]
-        if sid:
-            pairs.extend([('←', tr('back', '返回')), ('→', tr('panes', '分屏')),
-                          ('n', tr('new', '新建')), ('v/-', tr('split', '拆分')) if pane else ('x', tr('close', '关闭'))])
+    back = ('Esc', tr('back', '返回'))
+    if view.section == 'hidden':
+        return hints([('h', tr('restore', '恢复')), back, ('↑↓', tr('select', '选择'))], width)
+    if view.in_sessions:
+        if view.empty_host:
+            pairs = [('Enter', tr('new session', '新建会话')), back, ('s', tr('switch socket', '切换套接字'))]
         else:
-            pairs.append(('p', tr('pin', '置顶')))
-            if connected:
-                pairs.extend([('s', tr('socket', '套接字')), ('n', tr('new', '新建')), ('d', tr('disconnect', '断开'))])
-            pairs.append(('t', tr('latency', '延迟')))
-        if len(view.trees) > 1:
-            pairs.append(('G', tr('compare', '对比')))
-        pairs.append(('i', tr('details', '详情')))
-        if view.search_origin:
-            pairs.append(('Esc', tr('clear', '还原')))
+            action = tr('attach', '进入')
+            pairs = [('Enter', action), back]
+            if not view.in_panes:
+                pairs.append(('→', tr('panes', '分屏')))
+            pairs.append(('/', tr('search', '搜索')))
+        pairs += [('g', tr('resources', '资源')), ('b', tr('home', '首页'))]
+        if not view.empty_host:
+            pairs.append(('n', tr('new', '新建')))
+    elif view.selected:
+        hid = view.selected[0]
+        action = tr('sessions', '会话') if hid in view.trees else tr('connect', '连接')
+        if hid in view.errors:
+            action = tr('reconnect', '重连')
+        pin = tr('unpin', '取消收藏') if hid in view.preferences.pinned else tr('pin', '收藏')
+        pairs = [('Enter', action), ('p', pin), ('/', tr('search', '搜索')), back,
+                 ('a', tr('add', '添加')), ('i', tr('details', '详情'))]
     else:
-        pairs.append(('r', tr('reload aliases', '刷新别名')))
-    if sys.platform == 'darwin':
-        pairs.append(('o', tr('proxy', '代理')))
-    return hints([*pairs, ('?', tr('help', '帮助')), ('q', tr('back', '返回'))], width)
+        pairs = [('a', tr('add server', '添加服务器')), ('r', tr('reload aliases', '刷新别名')), back]
+    return hints([*pairs, (':', tr('actions', '操作')), ('?', tr('help', '帮助'))], width)
 
 
 def feedback(view, width):
@@ -430,10 +396,17 @@ def feedback(view, width):
         return Group(fit(Text(question, style='bold red'), width), fit(Text(view.prompt_label, style='bold'), width))
     if view.message:
         return fit(Text(view.message, style=WARN), width)
+    if view.editing and not view.rows():
+        return fit(Text(tr('Ctrl-U clears the search.', '按 Ctrl-U 清空搜索。'), style=MUTED_STYLE), width)
+    if view.section == 'hidden':
+        return Text(tr('Hidden only in PiMux. Your SSH configuration is unchanged.', '仅在 PiMux 隐藏，SSH 配置保持不变。'), style=MUTED_STYLE)
     if view.selected:
         hid = view.selected[0]
         if hid in view.errors:
             return fit(Text(safe_text(view.errors[hid]), style='red'), width)
+        if view.empty_host:
+            message = tr('No sessions here. Press s to check another tmux socket.', '这里暂无会话。按 s 可切换到另一个 tmux 套接字。')
+            return fit(Text(message, style=MUTED_STYLE), width)
         if view.in_sessions:
             session, pane = selected_work(view, hid)
             prefix = safe_text((session or {}).get('prefix', ''))
@@ -444,7 +417,11 @@ def feedback(view, width):
         if hid in view.trees:
             count = len(view.trees[hid]['sessions'])
             return fit(Text(view.links[hid].tmux_socket + '  ·  ' + f"{count} " + tr('sessions', '个会话') + '  ·  ' + location(view.links[hid].host), style=SUCCESS), width)
-        return fit(Text(location(view.links[hid].host), style=MUTED_STYLE), width)
+        host = view.links[hid].host
+        extra = [('h', tr('hide', '隐藏'))]
+        if 'jump' in host:
+            extra += [('e', tr('edit', '编辑')), ('x', tr('remove', '移除'))]
+        return pair(Text(location(host), style=MUTED_STYLE), hints(extra, width), width)
     return fit(Text(tr('Tab opens local sessions.', '按 Tab 打开本机会话。'), style=MUTED_STYLE), width)
 
 
@@ -465,7 +442,7 @@ def panel(view, width, height):
         else:
             lines = resource_lines(view, hid, width)
             pairs.insert(0, ('r', tr('refresh', '刷新')))
-            if view.in_sessions:
+            if view.in_sessions and view.selected[1]:
                 subtitle = work_heading(view, hid, width)
                 pairs.insert(0, ('Enter', tr('attach', '进入')))
     wrapped = [fragment for line in lines for fragment in line.wrap(console, width)]
@@ -490,94 +467,78 @@ def render_dashboard(view, width, height):
         return overview(view, width, height)
     if view.panel:
         return panel(view, width, height)
-    hosts = view.hosts()
-    if not view.in_sessions:
-        view.position(hosts)
-    hid = view.selected[0] if view.selected and hosts else None
-    host = view.links[hid].host if hid else None
-    tree = view.trees.get(hid)
-    sessions = view.sessions(hid) if tree else []
+    from home_ui import highlighted, render_home, server_line
+    if view.at_home:
+        return render_home(view, width, height)
+    rows = view.rows()
+    index = view.position(rows)
+    hid = view.selected[0] if view.selected else None
+    # The breadcrumb names the active machine. Only the current level has
+    # selectable rows, even on a large desktop display.
     if view.in_sessions:
-        view.position(sessions)
-    wide = width >= 84 and bool(hosts)
-    show_hosts = wide or not view.in_sessions
-    show_sessions = wide or view.in_sessions
-    left = min(36, max(25, width // 3)) if wide else width
-    right = width - left - 3 if wide else width
-
-    title = Text(tr('Remote servers', '远程服务器'), style=TITLE_STYLE)
-    if view.links:
-        title.append(f'   {len(view.trees)}/{len(view.links)}', style=MUTED_STYLE)
-        if width >= 62:
-            title.append(tr(' connected', ' 已连接'), style=MUTED_STYLE)
-    nav = key_hints([(':', tr('actions', '操作')), ('Tab', tr('local', '本机')), ('L', tr('中文', 'English')),
-                     ('?', tr('keys', '按键')), ('q', tr('back', '返回'))])
-    if view.editing:
-        nav = key_hints([('Tab', tr('select', '选中')), ('Esc', tr('cancel', '取消'))])
-    elif width < 84:
-        nav = hints([('Tab', tr('local', '本机')), ('?', tr('keys', '按键')),
-                     (':', tr('actions', '操作')), ('L', tr('中文', 'English'))], width - title.cell_len - 2)
-    if title.cell_len + nav.cell_len + 2 > width:
-        nav = key_hints([('?', tr('keys', '按键'))]) if not view.editing else Text('')
-    body = [pair(title, nav, width)]
-    if view.search_origin is not None:
-        label = tr('/ Sessions  ', '/ 会话  ') if view.in_sessions else tr('/ Servers  ', '/ 服务器  ')
-        count = len(sessions if view.in_sessions else hosts)
-        prompt = Text(label, style=ACCENT)
-        field = input_field(view.query, view.query_cursor, max(1, width - prompt.cell_len - 8)) if view.editing else Text(view.query)
-        body.append(pair(prompt.append_text(field), Text(f'[{count}]', style=MUTED_STYLE), width))
-    elif height >= 10:
-        body.append(Text(''))
-
-    server_title = Text(tr('Servers', '服务器'), style=ACCENT if not view.in_sessions else MUTED_STYLE)
-    server_title.append(f'   {len(hosts)}', style=MUTED_STYLE)
-    session_title = Text(safe_text(host['name']) if host else '', style=ACCENT)
-    if tree:
-        if tree.get('identity'):
-            session_title.append('   ' + safe_text(tree['identity'][1]) + ' · ' + view.links[hid].tmux_socket, style=MUTED_STYLE)
-        session_title.append(f"   {len(tree['sessions'])} " + tr('sessions', '会话'), style=SUCCESS)
-        if hid in view.manual_refresh:
-            session_title.append('  …', style=MUTED_STYLE)
-    if wide:
-        body.append(fit(server_title, left, pad=True).append(' │ ', style=MUTED_STYLE).append_text(fit(session_title, right)))
-    elif hosts:
-        body.append(fit(server_title if show_hosts else session_title, width))
-    view.page = max(1, height - len(body) - (3 if view.prompt else 2))
-    view.host_offset, left_rows = window(hosts, (hid, '', '', ''), view.host_offset, view.page)
-    view.session_offset, right_rows = window(sessions, view.selected, view.session_offset, view.page)
-    view.visible_hosts = [row.key[0] for row in left_rows] if show_hosts else []
-    if not hosts:
-        lines = [Text(tr('No matching servers. Esc restores the list.', '没有匹配的服务器。按 Esc 还原。'))] if view.links else welcome()
-        body.extend(fit(line, width) for line in lines[:view.page])
-    else:
-        if not tree:
-            info = offline(view, hid)
-        elif not tree['sessions']:
-            info = [Text(tr('No sessions. Use s to switch sockets or n to create.', '暂无会话。按 s 切换套接字，或按 n 新建。'), style=MUTED_STYLE)]
-        elif not sessions:
-            info = [Text(tr('No match. Esc restores the list.', '没有匹配的会话。按 Esc 还原。'))]
+        tree = view.trees[hid]
+        account = safe_text(tree['identity'][1]) if tree.get('identity') else ''
+        title = Text(' SSH  /  ', style=MUTED_STYLE).append(safe_text(view.links[hid].host['name']), style=TITLE_STYLE)
+        if width >= 56:
+            title.append('   ' + account + '  ·  ' + view.links[hid].tmux_socket, style=MUTED_STYLE)
+        if view.in_panes:
+            session, _ = selected_work(view, hid)
+            heading = Text(' ' + tr('Panes', '分屏') + '  /  ', style=ACCENT)
+            heading.append(safe_text(session['name']), style='bold')
         else:
-            info = []
-        for n in range(view.page):
-            y = len(body)
-            line = Text('')
-            if show_hosts:
-                if n < len(left_rows):
-                    row = left_rows[n]
-                    line = host_line(view, row, left)
-                    view.hits.append((y, 0, left, row.key))
-                # Limit the host highlight to its own column.
-                line = Text('').append_text(fit(line, left, pad=wide))
-            if wide:
-                line.append(' │ ', style=MUTED_STYLE)
-            if show_sessions:
-                if n < len(right_rows):
-                    row = right_rows[n]
-                    line.append_text(session_line(view, row, right))
-                    view.hits.append((y, width - right, width, row.key))
-                elif n < len(info):
-                    line.append_text(fit(info[n], right))
-            body.append(line)
+            heading = Text(' ' + tr('Sessions', '会话'), style=ACCENT)
+        if hid in view.manual_refresh:
+            heading.append('  …', style=MUTED_STYLE)
+    else:
+        hidden = view.section == 'hidden'
+        title = Text(' PiMux  /  ' + (tr('Hidden servers', '已隐藏的服务器') if hidden else
+                                     tr('Remote servers', '远程服务器')), style=TITLE_STYLE)
+        heading = Text(' ' + (tr('Hidden', '已隐藏') if hidden else tr('All servers', '全部服务器')), style=ACCENT)
+    if view.editing:
+        nav = Text('Esc ' + tr('cancel', '取消'), style=MUTED_STYLE)
+    elif view.in_sessions or view.return_home or view.section == 'hidden':
+        nav = Text('← ' + tr('Back', '返回'), style=ACCENT)
+    else:
+        nav = Text(tr('b Home', 'b 首页'), style=ACCENT)
+    body = [pair(title, nav, width)]
+    if width > nav.cell_len + 10:
+        view.hits.append((0, width - nav.cell_len, width, ':back'))
+    count = Text(f'[{index + 1 if rows else 0}/{len(rows)}]', style=MUTED_STYLE)
+    if view.editing:
+        label = tr('/ Sessions  ', '/ 会话  ') if view.in_sessions else tr('/ Servers  ', '/ 服务器  ')
+        prompt = Text(label, style=ACCENT)
+        field = input_field(view.query, view.query_cursor, max(1, width - prompt.cell_len - count.cell_len - 2))
+        body.append(pair(prompt.append_text(field), count, width))
+        if height >= 10:
+            body.append(Text(''))
+    else:
+        if height >= 10:
+            body.append(Text(''))
+        if height >= 5:
+            body.append(pair(heading, count, width))
+    view.page = max(1, height - len(body) - (3 if view.prompt else 2))
+    attr = 'session_offset' if view.in_sessions else 'host_offset'
+    offset, page = window(rows, view.selected, getattr(view, attr), view.page)
+    setattr(view, attr, offset)
+    view.visible_hosts = [row.key[0] for row in page] if not view.in_sessions and view.section != 'hidden' else []
+    if not rows:
+        if view.editing:
+            line = Text(tr('No match. Esc restores the list.', '没有匹配项。按 Esc 还原。'), style=MUTED_STYLE)
+        elif view.empty_host:
+            line = highlighted(Text(tr('+ New session', '+ 新建会话')), Text('Enter'), width, True)
+            view.hits.append((len(body), 0, width, ':create'))
+        elif view.section == 'hidden':
+            line = Text(tr('No hidden servers.', '没有已隐藏的服务器。'), style=MUTED_STYLE)
+        else:
+            line = highlighted(Text(tr('+ Add server', '+ 手动添加服务器')), Text('a'), width, True)
+            view.hits.append((len(body), 0, width, ':add'))
+        body.append(fit(line, width))
+        if not view.in_sessions and not view.editing and view.section != 'hidden' and view.page > 1:
+            body.append(fit(Text(tr('  No hosts. Add an address or reload SSH aliases with r.',
+                                    '  暂无服务器。手动添加地址，或按 r 重新读取 SSH 别名。'), style=MUTED_STYLE), width))
+    for row in page:
+        view.hits.append((len(body), 0, width, row.key))
+        body.append(session_line(view, row, width) if view.in_sessions else server_line(view, row.key[0], width))
     return screen(Group(*body), footer(view, width), width, height, message=feedback(view, width))
 
 

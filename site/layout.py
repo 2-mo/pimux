@@ -59,7 +59,8 @@ PATHS = {
     "close": "M6 6l12 12M6 18 18 6",
     "language": "M3 5h12M9 2v3M6 8c1 4 3 6 7 8M13 5c-1 6-4 10-10 13M13 21l4-11 4 11m-6.8-3h5.6",
     "servers": "M3 4h18v6H3zM3 14h18v6H3zM6.5 7H7m-.5 10H7",
-    "sessions": "M3 4h18v16H3zM11 4v16m0-8h10",
+    "sessions": "M4 5h16M4 12h16M4 19h16",
+    "panes": "M3 4h18v16H3zM11 4v16m0-8h10",
     "memory": "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
     "route": "M4 14V7m4-3h5a4 4 0 0 1 0 8h-2a4 4 0 0 0 0 8h5M7 4a3 3 0 1 1-6 0 3 3 0 1 1 6 0m16 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
     "terminal": "m4 6 6 6-6 6m8 0h8",
@@ -175,22 +176,25 @@ def document(t, name, headings, article):
 
 def demo(t):
     steps = {
-        "servers": (t("Servers", "选服务器"),
-                    t("Pin frequent SSH aliases with <kbd>p</kbd>. Press <kbd>Enter</kbd> to connect.",
-                      "按 <kbd>p</kbd> 置顶常用 SSH 别名，按 <kbd>Enter</kbd> 连接。")),
-        "sessions": (t("Sessions", "找会话"),
-                     t("Press <kbd>/</kbd> to find a pane by session, command or directory.",
-                       "按 <kbd>/</kbd> 搜会话名、前台命令或目录，直接找到分屏。")),
-        "memory": (t("GPU memory", "看显存"),
+        "servers": (t("Home", "首页"),
+                    t("Choose this Mac or a favorite. Press <kbd>p</kbd> to pin an SSH alias or <kbd>a</kbd> to add a server.",
+                      "选择本机或常用服务器。在全部服务器按 <kbd>p</kbd> 收藏，也可以按 <kbd>a</kbd> 手动添加。")),
+        "sessions": (t("Sessions", "会话"),
+                     t("See one host at a time. <kbd>Enter</kbd> attaches to a session. <kbd>→</kbd> shows its panes.",
+                       "只看当前服务器的会话。按 <kbd>Enter</kbd> 进入会话，按 <kbd>→</kbd> 查看分屏。")),
+        "panes": (t("Panes", "分屏"),
+                  t("Find a command or directory with <kbd>/</kbd>. <kbd>Esc</kbd> goes back one level. <kbd>b</kbd> returns Home.",
+                    "按 <kbd>/</kbd> 搜命令或目录。按 <kbd>Esc</kbd> 返回上一级，按 <kbd>b</kbd> 回首页切换服务器。")),
+        "memory": (t("GPU", "显存"),
                    t("Press <kbd>g</kbd> for one host or <kbd>G</kbd> to compare connected servers.",
                      "按 <kbd>g</kbd> 查看单机资源，按 <kbd>G</kbd> 比较已连接的服务器。")),
-        "route": (t("SSH route", "查路径"),
+        "route": (t("SSH", "跳板"),
                   t("Press <kbd>i</kbd> to check jump hosts, first-hop Tailscale status and forwards.",
                     "按 <kbd>i</kbd> 查看跳板、第一跳的 Tailscale 状态和转发配置。")),
     }
     controls, panels = [], []
     for key, (title, caption) in steps.items():
-        primary = key == "sessions"
+        primary = key == "servers"
         files = ASSETS + f"{t.code}-{key}-"
         controls.append(f'<a id="tab-{key}" class="tab" href="#{key}">{icon(key)}{title}</a>')
         loading = 'fetchpriority="high"' if primary else 'loading="lazy"'
@@ -243,9 +247,9 @@ def landing(t):
              "选服务器，查空闲显存，<br>回到正在跑实验的 tmux 分屏。")
     headline = t("One terminal<span>.</span> <br>Every server<span>.</span>", "一个终端<span>，</span><br>管理多台服务器<span>。</span>")
     features = [
-        ("hosts", t("Pick up where you left off", "从上次的服务器继续"),
-         t("On Mac, start with your SSH aliases. Pin the machines you use and search for a project by directory or command. On Linux, launch straight into your local sessions.",
-           "Mac 打开先选 SSH 别名，置顶常用机器，按目录或命令找项目。Linux 启动就能管理本机会话。")),
+        ("hosts", t("Start with your machines", "把常用机器放在首页"),
+         t("Choose this Mac or a favorite server. PiMux reads existing SSH aliases locally. You can also add an address and jump host in the terminal. Linux opens local sessions first.",
+           "在 Mac 上选本机或常用服务器。PiMux 自动读取本地 SSH 别名，也能在终端里手动添加地址和跳板机。Linux 默认打开本机会话。")),
         ("networking", t("Follow the SSH path", "看清每一跳"),
          t("Check the gateway, target account and Tailscale status before logging in. See which port forwards need a separate tunnel.",
            "登录前核对跳板、目标账号和 Tailscale 状态，看看哪些端口转发需要独立隧道。")),

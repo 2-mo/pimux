@@ -24,6 +24,7 @@ MAX_HOSTS = 32
 # never as shell command text. Only our bundled collector is executed in memory.
 REMOTE_COMMAND = "python3 -I -S -B -c 'import sys; n=int(sys.stdin.buffer.readline()); assert 0<n<131072; exec(compile(sys.stdin.buffer.read(n),\"<pimux-snapshot>\",\"exec\"))'"
 FIELDS = {'host_id', 'name', 'address', 'port', 'user', 'node_id', 'known_hosts', 'identity_file', 'socket', 'timeout'}
+SAVED_FIELDS = (FIELDS - {'known_hosts'}) | {'jump', 'jump_config'}
 PROFILE_FIELDS = {'host_id', 'name', 'node_id', 'socket', 'timeout', 'ssh_config', 'alias'}
 
 
@@ -54,15 +55,19 @@ def strict_json(data):
 
 
 def validate_host(host):
-    if not isinstance(host, dict) or set(host) not in (FIELDS, PROFILE_FIELDS): raise ValueError('Invalid host fields')
+    if not isinstance(host, dict) or set(host) not in (FIELDS, PROFILE_FIELDS, SAVED_FIELDS): raise ValueError('Invalid host fields')
+    saved = set(host) == SAVED_FIELDS
+    if saved:
+        from saved_servers import validate
+        validate(host)
     profile_mode = set(host) == PROFILE_FIELDS
     patterns = [('host_id', '[a-z0-9][a-z0-9_-]{0,63}'), ('socket', '[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}')]
-    if not profile_mode: patterns += [('user', '[a-zA-Z_][a-zA-Z0-9_.-]{0,63}')]
-    if not profile_mode or host['node_id'] is not None: patterns += [('node_id', '[a-f0-9]{32}')]
+    if not profile_mode and not saved: patterns += [('user', '[a-zA-Z_][a-zA-Z0-9_.-]{0,63}')]
+    if (not profile_mode and not saved) or host['node_id'] is not None: patterns += [('node_id', '[a-f0-9]{32}')]
     for field, pattern in patterns:
         if not isinstance(host[field], str) or not re.fullmatch(pattern, host[field]):
             raise ValueError('Invalid ' + field)
-    for field in (('name',) if profile_mode else ('name', 'address', 'known_hosts')):
+    for field in (('name',) if profile_mode else ('name', 'address') if saved else ('name', 'address', 'known_hosts')):
         if not literal(host[field], 4096) or not host[field] or any(ord(c) < 32 or ord(c) == 127 for c in host[field]):
             raise ValueError('Invalid ' + field)
     if len(host['name']) > 100: raise ValueError('Host name too long')
@@ -77,7 +82,7 @@ def validate_host(host):
     except ValueError:
         if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}', host['address']): raise ValueError('Invalid address')
     if type(host['port']) != int or not 1 <= host['port'] <= 65535: raise ValueError('Invalid port')
-    for field in ('known_hosts', 'identity_file'):
+    for field in (('identity_file',) if saved else ('known_hosts', 'identity_file')):
         value = host[field]
         if field == 'identity_file' and value is None: continue
         if (not literal(value) or not value.startswith('/') or '%' in value
@@ -103,25 +108,47 @@ def read_config(path):
 
 
 def add_host(path, host):
-    validate_host(host)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    update_host(path, host)
+
+
+def update_host(path, host, *, previous=None):
+    """Compare and replace just one entry. Never overwrite another terminal's edit."""
+    if host is not None:
+        validate_host(host)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = path.with_suffix('.lock')
+    if path == lock_path:
+        raise ValueError('The inventory must not be a lock file')
     with os.fdopen(os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         rows = read_config(path)
-        if len(rows) >= MAX_HOSTS: raise ValueError('At most 32 explicit hosts are supported')
-        if any(row['host_id'] == host['host_id'] or (host['node_id'] is not None and row['node_id'] == host['node_id']) for row in rows):
-            raise ValueError('Host ID or server node ID already configured')
+        index = len(rows)
+        if previous is not None:
+            if set(previous) != SAVED_FIELDS or previous not in rows:
+                raise ValueError('Entry changed. Reload with r before editing.')
+            index = rows.index(previous)
+            del rows[index]
+        if host is not None:
+            if len(rows) >= MAX_HOSTS:
+                raise ValueError('At most 32 explicit hosts are supported')
+            if any(row['host_id'] == host['host_id'] or (host['node_id'] is not None and row['node_id'] == host['node_id']) for row in rows):
+                raise ValueError('Host ID or server node ID already configured')
+            if 'jump' in host and any(row['name'].casefold() == host['name'].casefold() for row in rows):
+                raise ValueError('Choose a unique display name')
+            rows.insert(index, host)
+        data = json.dumps({'version': 1, 'hosts': rows}, ensure_ascii=True, indent=2, allow_nan=False) + '\n'
+        if len(data) > 256 * 1024:
+            raise ValueError('Host configuration too large')
         descriptor, temporary = tempfile.mkstemp(prefix='.hosts-', dir=path.parent)
         try:
             with os.fdopen(descriptor, 'w') as stream:
-                json.dump({'version': 1, 'hosts': rows + [host]}, stream, ensure_ascii=True, indent=2, allow_nan=False)
-                stream.write('\n')
+                stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
         finally:
-            if os.path.exists(temporary): os.unlink(temporary)
+            if os.path.exists(temporary):
+                os.unlink(temporary)
 
 
 def decode_snapshot(wire, host, request_id, public_fingerprint=None):
@@ -207,6 +234,8 @@ def ssh_command(host, *, workspace=False):
                'ControlMaster=no', 'ControlPath=none', 'RemoteCommand=none',
                'ConnectionAttempts=1', 'ConnectTimeout=' + str(math.ceil(host['timeout'])),
                f'ServerAliveInterval={interval}', f'ServerAliveCountMax={missed}', 'LogLevel=DEBUG1']
+    if 'jump' in host:
+        raise ValueError('Prepare saved servers with a private SSH configuration first')
     profile_mode = 'ssh_config' in host
     argv = ['/usr/bin/ssh', '-F', host['ssh_config'] if profile_mode else '/dev/null', '-T']
     if not profile_mode:
@@ -405,6 +434,7 @@ def main(argv=None):
     add.add_argument('--socket', default='pimux')
     add.add_argument('--timeout', type=float, default=10)
     manager = sub.add_parser('manage', help='Open the interactive multi-server tmux manager')
+    manager.add_argument('--home', action='store_true', help='Start with local sessions and favorite servers')
     manager.add_argument('--latency', action='store_true', help='Time visible direct TCP endpoints on request. No SSH login.')
     route = sub.add_parser('route', help='Preview ProxyJump and local Tailscale state without connecting')
     route.add_argument('host_id')
@@ -454,7 +484,7 @@ def main(argv=None):
             return 0
         if args.command == 'manage':
             from workspaces_ui import manage
-            return manage(rows, args.ssh_config, latency=args.latency)
+            return manage(rows, args.ssh_config, latency=args.latency, home=args.home, inventory_path=args.config)
         if args.command == 'list':
             for row in rows: print('[' + row['host_id'] + '] ' + safe_text(row['name']) + ' · ' + safe_text(row.get('address', row.get('alias'))) + ' · not queried')
             return 0

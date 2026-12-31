@@ -116,15 +116,20 @@ def test_landing_installers_and_real_dashboard_previews(website):
                                     ("zh", "zh/", PROJECT / "docs/README.zh-CN.md")):
         home = (output / prefix / "index.html").read_text()
         translated = (output / prefix / "docs/install/index.html").read_text()
-        assert {"install", "mac", "linux", "memory", "sessions", "route", "servers"} <= set(pages[BASE + prefix].anchors)
+        assert {"install", "mac", "linux", "memory", "sessions", "panes", "route", "servers"} <= set(pages[BASE + prefix].anchors)
         for text in (home, translated, readme.read_text()):
             assert "main/install-macos.sh" in text and "main/install.sh" in text
             assert "bash install-pimux.sh --main" in text
         for match in re.findall(r"\]\(([^):]+)\)", readme.read_text()):
             assert (readme.parent / match).is_file(), match
         for width in ("wide", "small"):
-            for view, content in (("memory", "A100"), ("sessions", "tail"), ("route", "gateway.example.com")):
+            for view, content in (("servers", "studio"), ("sessions", "evaluation"), ("panes", "tail"),
+                                  ("memory", "A100"), ("route", "gateway.example.com")):
                 svg = output / f"assets/{language}-{view}-{width}.svg"
                 text = "".join(ET.parse(svg).getroot().itertext())
                 assert content in text and str(Path.home()) not in text
+                if view in ("sessions", "panes"):
+                    assert "studio" not in text and text.count("▌") == 1
+                if view == "panes":
+                    assert "evaluation" not in text
                 assert "script" not in svg.read_text().lower()

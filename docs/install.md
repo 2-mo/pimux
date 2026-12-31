@@ -52,7 +52,7 @@ pimux doctor
 pimux
 ```
 
-A fresh Mac opens the server list. Linux opens the local session manager. Run `pimux home servers` or `pimux home local` to choose explicitly. `pimux home auto` restores platform defaults. `PIMUX_HOME_VIEW=local pimux` overrides the choice for one launch. Inside an existing PiMux workspace, the manager stays in that workspace.
+A fresh Mac opens Home with local sessions, favorite servers and the option to add a host. Linux opens the local session manager. Run `pimux home servers` or `pimux home local` to choose explicitly. `pimux home auto` restores platform defaults. `PIMUX_HOME_VIEW=local pimux` overrides the choice for one launch. Inside an existing PiMux workspace, the manager stays in that workspace.
 
 If you see an unknown command after upgrading, run `type -a pimux`. The first entry wins. For a script installation, compare `"$HOME/.local/bin/pimux" doctor` with `pimux doctor`. If they differ, put the chosen directory first on PATH in your shell startup file. The script warns about a conflicting executable and leaves the other copy in place.
 

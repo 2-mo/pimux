@@ -86,7 +86,7 @@ usage() {
         cat <<'EOF'
 pimux · Personal terminal
 
-  pimux                 Open servers on Mac or local sessions on Linux
+  pimux                 Choose a workspace on Mac or open local sessions on Linux
   pimux local           Open local sessions
   pimux home [VIEW]     Choose the start screen (auto, servers, local)
   pimux language [LANG] Choose English (en) or 简体中文 (zh)
@@ -102,7 +102,7 @@ pimux · Personal terminal
   pimux ports [PORT]    Inspect TCP listeners, processes and working directories
   pimux disk [DIR]      Disk capacity per filesystem; folder sizes on request
   pimux ip              View local IPs, Tailscale addresses and subnet routes
-  pimux hosts manage    Browse servers and operate remote tmux sessions
+  pimux hosts manage    Browse servers and remote tmux sessions (--home for favorites)
   pimux hosts           Discover SSH aliases
   pimux hosts route ID  Preview SSH hops and local Tailscale status
   pimux doctor --json   Print a local diagnostic summary without paths or hosts
@@ -131,7 +131,7 @@ EOF
     cat <<'EOF'
 pimux · 个人工作终端
 
-  pimux                 Mac 打开远程服务器，Linux 打开本机会话
+  pimux                 Mac 选择本机或服务器，Linux 打开本机会话
   pimux local           打开本机会话
   pimux home [页面]      选择首页（auto、servers、local）
   pimux language [语言]  切换简体中文（zh）与 English（en）
@@ -146,7 +146,7 @@ pimux · 个人工作终端
   pimux gpu             查看实时显卡详情
   pimux ports [端口]    查看 TCP 监听、占用进程及工作目录
   pimux disk [目录]     查看各文件系统容量，按需统计目录占用
-  pimux hosts manage    管理多个服务器及其远端 tmux 会话
+  pimux hosts manage    查看服务器与远端会话（加 --home 打开首页）
   pimux hosts           查看 SSH 主机别名
   pimux hosts route ID  查看跳板路径和本机 Tailscale 状态
   pimux doctor --json   输出不含路径和主机名的本机检查摘要
@@ -911,7 +911,7 @@ main() {
     esac
     if [[ $# == 2 && ${1:-} == doctor && ${2:-} == --json ]]; then doctor_json "$system"; return; fi
     if [[ $# == 0 && $system == false && -z ${TMUX:-} && -t 0 && -t 1 && $(home_view) == servers ]]; then
-        load_gpu; python_view hosts manage; return
+        load_gpu; python_view hosts manage --home; return
     fi
     configure_runtime "$system"
     require_tmux

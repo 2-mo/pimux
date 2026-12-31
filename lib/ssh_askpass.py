@@ -18,7 +18,15 @@ def main():
         hidden = termios.tcgetattr(fd); hidden[3] &= ~termios.ECHO
         termios.tcsetattr(fd, termios.TCSANOW, hidden)
         termios.tcflush(fd, termios.TCIFLUSH)
-        prompt = ''.join(char if char.isprintable() else '?' for char in sys.argv[1])[:500]
+        raw = sys.argv[1]
+        confirmation = (os.environ.get('PIMUX_CONFIRM_NEW_HOST') and
+                        'SHA256:' in raw and 'yes/no' in raw)
+        prompt = ''.join(char if char.isprintable() or (confirmation and char == '\n') else '?'
+                         for char in raw[:1000 if confirmation else 500])
+        if confirmation:
+            advice = ('请先向管理员核对 SHA256 指纹。确认后输入 yes，取消输入 no。' if os.environ.get('PIMUX_LANGUAGE') == 'zh'
+                      else 'Check this SHA256 fingerprint with the administrator. Type yes to trust or no to cancel.')
+            prompt = advice + '\n' + prompt
         os.write(fd, ('\n' + prompt + ' ').encode())
         end = time.monotonic() + 90
         secret = bytearray()

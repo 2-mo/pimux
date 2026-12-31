@@ -15,6 +15,7 @@ from rich.style import Style
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 import gpu_ui
+import home_ui
 from theme import ThemeConsole
 import workspace_view
 from workspaces_ui import Dashboard
@@ -27,18 +28,15 @@ WORK = (
     ("dataset", "ingest", "rsync", "/data/samples"),
     ("analysis", "paper", "nvim", "/workspace/report"),
 )
-SCREENS = ("servers", "sessions", "memory", "route")
+SCREENS = ("servers", "sessions", "panes", "memory", "route")
 
 
 def sample(name):
     hosts = [dict(host_id=n, name=n, alias=n, ssh_config=str(Path.home() / ".ssh/config"),
                   socket="pimux", timeout=5, node_id=None) for n in HOSTS]
-    view = Dashboard(hosts, [])
-    view.preferences.pinned = ["studio", "gpu-lab"]
-    view.latencies = {"studio": ("ok", 18, 0), "build": ("ok", 7, 0)}
-    view.select_server("gpu-lab")
-    if name == "servers":
-        return view
+    view = Dashboard(hosts, [], home=True)
+    view.preferences.pinned = ["gpu-lab", "studio"]
+    view.go_home("gpu-lab")
     sessions = [
         dict(id=f"${i}", name=title, prefix="C-b",
              panes=[[f"@{i}", f"%{i}", 0, 0, window, program, path, False, True]])
@@ -48,6 +46,8 @@ def sample(name):
     for hid in ("gpu-lab", "studio"):
         view.trees[hid] = dict(identity=["a" * 32, "researcher", 1001],
                                instance=["a" * 36, 123, 456], sessions=sessions)
+    if name == "servers":
+        return view
     if name == "route":
         view.panel = "details"
         view.route = dict(route=[
@@ -56,8 +56,9 @@ def sample(name):
         ], tailscale="direct", forwards=dict(localforward=1, remoteforward=0, dynamicforward=0))
     else:
         view.select_session("gpu-lab")
-        for key in ("KEY_RIGHT", "KEY_DOWN", "KEY_DOWN"):
-            view.on_key(key)
+        if name in ("panes", "memory"):
+            view.on_key("KEY_RIGHT")
+            view.on_key("KEY_DOWN")
     if name == "memory":
         cards = [dict(index=i, name="NVIDIA A100", memory_used_mib=used, memory_total_mib=81920)
                  for i, used in enumerate([61184, 12288])]
@@ -115,6 +116,7 @@ def render(assets, language, readme=None):
     with (TemporaryDirectory() as home,
           patch.dict(os.environ, HOME=home, XDG_STATE_HOME=home, PIMUX_LANGUAGE=language, PIMUX_THEME="dark"),
           patch.object(workspace_view, "time", clock),
+          patch.object(home_ui, "sys", SimpleNamespace(platform="darwin")),
           patch.object(workspace_view, "sys", SimpleNamespace(platform="darwin"))):
         for name in SCREENS:
             view = sample(name)
@@ -126,7 +128,7 @@ def render(assets, language, readme=None):
                         lines = console.render_lines(view.render(width, height), pad=False)
                     target = assets / f"{language}-{name}-{variant}.svg"
                     target.write_text(svg(lines, width, height), encoding="utf-8")
-                    if name == "sessions" and variant == "wide" and readme:
+                    if name == "servers" and variant == "wide" and readme:
                         readme.write_text(svg(lines, width, height, chrome=True), encoding="utf-8")
             finally:
                 view.close()

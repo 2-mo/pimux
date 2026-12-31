@@ -63,10 +63,12 @@ manager_close() {
 }
 
 manager() (
+    local return_home=${PIMUX_RETURN_HOME:-}
+    unset PIMUX_RETURN_HOME
     local client=${1:-} expand_current=${2:-} selected=0 offset=0 rows cols visible
     local sid wid key answer name current='' error='' i count root resized=false
     local query='' query_cursor=0 searching=false suggestion current_window='' current_pane='' preview_target pane
-    local navigation=false nav_index nav_position=0 nav_id=manager nav_focus=auto nav_offset=0 sidebar_width=0 local_x
+    local navigation=false nav_index nav_position=0 nav_id=manager nav_focus=false nav_offset=0
     local server_pid ui_pid ui_in ui_out terminal_fd action_file action_id
     local nav_identity nav_parent nav_key repaint=false search_root='' search_window='' search_offset=0
     local -a roots=() windows=() panes=() pane_indices=()
@@ -120,7 +122,7 @@ manager() (
         {
             if [[ $repaint == true ]]; then printf '\n'; repaint=false; fi
             printf '%s\0' "$PIMUX_LANGUAGE" "$cols" "$rows" "$selected" "$offset" "$visible" \
-                "$searching" "$query" "$query_cursor" "${error//$'\n'/ }" "$sidebar_width" "$nav_focus" \
+                "$searching" "$query" "$query_cursor" "${error//$'\n'/ }" "$nav_focus" \
                 "$nav_id" "$nav_offset" "$current" "$current_window" "$current_pane"
             printf '%s' "$opened"
             for index in "${nav_visible[@]}"; do
@@ -178,7 +180,6 @@ manager() (
     while :; do
         load_language
         visible=$((rows > 8 ? rows - 8 : 1))
-        sidebar_width=0; (( cols < 80 )) || sidebar_width=24
         manager_navigation
         manager_render
         [[ $count != resize ]] || continue
@@ -196,16 +197,13 @@ manager() (
         fi
         if [[ $key == mouse ]]; then
             if (( PIMUX_MOUSE_BUTTON == 0 && PIMUX_MOUSE_Y == 3 )); then
-                if (( sidebar_width )); then
-                    if (( PIMUX_MOUSE_X <= sidebar_width )); then nav_focus=true; else nav_focus=false; fi
-                elif [[ $nav_focus == true ]]; then nav_focus=false
+                if [[ $nav_focus == true ]]; then nav_focus=false
                 else nav_focus=true; fi
                 searching=false
                 continue
             fi
             (( PIMUX_MOUSE_Y >= 4 && PIMUX_MOUSE_Y < 4 + visible )) || continue
-            if (( sidebar_width > 0 && PIMUX_MOUSE_X <= sidebar_width )) ||
-               [[ $sidebar_width == 0 && $nav_focus == true ]]; then
+            if [[ $nav_focus == true ]]; then
                 nav_focus=true; searching=false
                 case $PIMUX_MOUSE_BUTTON in
                     64|65)
@@ -223,9 +221,6 @@ manager() (
                 esac
             else
                 nav_focus=false
-                local_x=$PIMUX_MOUSE_X
-                (( sidebar_width == 0 )) || local_x=$((local_x - sidebar_width - 2))
-                (( local_x > 0 )) || continue
                 case $PIMUX_MOUSE_BUTTON in
                     64|65)
                         if (( PIMUX_MOUSE_BUTTON == 64 )); then offset=$((offset > 3 ? offset - 3 : 0))
@@ -237,15 +232,20 @@ manager() (
                         continue ;;
                     0)
                         i=$((offset + PIMUX_MOUSE_Y - 4))
-                        (( i < count )) || continue
-                        selected=$i
-                        if [[ -z ${windows[i]} ]] && (( local_x <= 3 )); then
+                        if (( count == 0 && i == 0 )) && [[ -z $query && $searching != true ]]; then
+                            key=n; navigation=true
+                        elif (( i >= count )); then
+                            continue
+                        elif [[ -z ${windows[i]} ]] && (( PIMUX_MOUSE_X <= 3 )); then
+                            selected=$i
                             sid=${roots[i]}
                             if [[ ${expanded[$sid]:-} == 1 ]]; then expanded[$sid]=0
                             else expanded[$sid]=1; fi
                             continue
+                        else
+                            selected=$i; key=''; navigation=true
                         fi
-                        key=''; navigation=true ;;
+                        ;;
                     *) continue ;;
                 esac
             fi
@@ -253,6 +253,7 @@ manager() (
         if [[ $nav_focus == true ]]; then
             nav_index=${nav_visible[nav_position]}
             case $key in
+                $'\e') nav_focus=false; continue ;;
                 $'\e[A'|$'\eOA'|k) (( nav_position == 0 )) || nav_position=$((nav_position - 1)) ;;
                 $'\e[B'|$'\eOB'|j) (( nav_position + 1 >= ${#nav_visible[@]} )) || nav_position=$((nav_position + 1)) ;;
                 $'\e[D'|$'\eOD'|h)
@@ -303,6 +304,9 @@ manager() (
                 esac
             fi
         fi
+        if (( count == 0 )) && [[ -z $key && -z $query && $nav_focus == false && $searching == false ]]; then
+            key=n
+        fi
         if [[ $key == : || $key == $'\020' ]]; then
             action_file=$(mktemp)
             manager_view menu_ui "$action_file" --home
@@ -342,7 +346,9 @@ manager() (
                 elif [[ $key == e ]]; then manager_view environment_ui "${context[@]}"
                 else manager_view proxy_ui "${context[@]}"; fi
                 ;;
-            b) PIMUX_RETURN_LOCAL=1 manager_view hosts manage ;;
+            b)
+                [[ $return_home != 1 ]] || return 0
+                PIMUX_RETURN_LOCAL=1 manager_view hosts manage --home ;;
             g) manager_view gpu ;;
             f) manager_view disk ;;
             t) manager_view ports ;;
