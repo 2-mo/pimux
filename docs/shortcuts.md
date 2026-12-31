@@ -71,6 +71,8 @@ Run `pimux local` on either system. Linux opens here by default.
 
 On a PiMux-managed tmux 3.4+ server with mouse reporting, click the bottom row once to split, zoom, list sessions or detach. The same controls work over SSH. If you see stock tmux, use the server’s own bindings.
 
+**Can see the buttons but clicks do nothing?** In Apple Terminal, check [View → Allow Mouse Reporting](https://support.apple.com/guide/terminal/trmlc69728a5/mac) in that window. If a menu is still open, press `Esc` first. You can always use the keyboard in a PiMux session.
+
 Press and release `Ctrl-a`, then press one action key. Repeat the prefix for each action.
 
 | After the prefix | Action |
