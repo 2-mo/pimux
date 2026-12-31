@@ -93,13 +93,50 @@ def session_name(value):
     return value
 
 
+def installed_workspace(socket):
+    """Use a personal PiMux installation only on its standard managed socket."""
+    if socket != 'pimux':
+        return None, None
+    home = Path.home()
+    config = home / '.config/pimux'
+    # A custom runtime may select another binary or a shared server.
+    if (config / 'runtime.conf').exists():
+        return None, None
+    theme = config / 'tmux.conf'
+    launcher = home / '.local/bin/pimux'
+    try:
+        for path in (launcher, theme, config / 'shell.bash'):
+            if path.is_symlink() or not path.is_file():
+                return None, None
+            info = path.stat()
+            if info.st_uid != os.getuid() or info.st_mode & 0o022:
+                return None, None
+            with path.open('rb') as stream:
+                if b'# pimux-managed:' not in stream.read(256):
+                    return None, None
+        if not os.access(launcher, os.X_OK):
+            return None, None
+    except OSError:
+        return None, None
+    language = config / 'language'
+    try:
+        if language.is_file() and not language.is_symlink():
+            with language.open('rb') as stream:
+                if stream.read(16).strip() == b'zh':
+                    return theme, 'zh'
+    except OSError:
+        pass
+    return theme, 'en'
+
+
 def attach_action(socket, sid, target, view):
     """Give concurrent clients separate current windows over shared programs.
 
     tmux evaluates session_attached in its command queue, after the PID and
     ID checks. A single client still attaches directly to the original session.
     """
-    current, prefix = field(socket, sid, '#{window_id} #{prefix}').split(' ', 1)
+    current, prefix, language, name = field(
+        socket, sid, '#{window_id} #{prefix} #{@pimux_language} #{session_name}').split(' ', 3)
     if not re.fullmatch(r'@[0-9]+', current):
         raise ValueError('Invalid active window')
     suffix = target[len(sid):] if target != sid + ':' else ':' + current
@@ -112,6 +149,12 @@ def attach_action(socket, sid, target, view):
     ]
     if re.fullmatch(r'[a-zA-Z0-9+-]+', prefix):
         commands.append(['set-option', '-t', view, 'prefix', prefix])
+    # Grouped clients inherit global options, not the original session's
+    # language. Keep the visible workspace distinct from its cleanup token.
+    if language in ('en', 'zh'):
+        commands.append(['set-option', '-t', view, '@pimux_language', language])
+        if re.fullmatch(r'[\w][\w -]{0,99}', name):
+            commands.append(['set-option', '-t', view, '@pimux_label', name])
     commands.append(['attach-session', '-t', view + suffix])
     grouped = ' ; '.join(shlex.join(command) for command in commands)
     single = shlex.join(['attach-session', '-t', target])
@@ -150,8 +193,19 @@ def perform(request):
     if instance != request['instance']:
         raise ValueError('tmux server changed. Refresh and select the target again.')
     if operation == 'create':
-        command = ['new-session', '-d', '-P', '-F', '#{session_id}', '-s', session_name(request['name'])]
+        name = session_name(request['name'])
+        command = ['new-session', '-d', '-P', '-F', '#{session_id}', '-s', name]
+        theme, language = installed_workspace(socket)
+        # The first explicit create after a reboot starts tmux. Never source
+        # config into a running server, or change a plain tmux session.
+        setup = []
+        if theme:
+            session = '=' + name + ':'
+            lang = ['set-option', '-t', session, '@pimux_language', language]
+            setup = ['if-shell', '-F', '-t', session, '#{?@pimux_theme,1,0}', shlex.join(lang)]
         if instance is None:
+            if theme:
+                return tmux(socket, '-f', str(theme), *command, ';', *setup)
             return tmux(socket, *command)
         target = None
     else:
@@ -167,7 +221,8 @@ def perform(request):
             target += wid + '.' + pane
         if operation == 'split':
             direction = {'horizontal': '-h', 'vertical': '-v'}[request['direction']]
-            command = ['split-window', '-d', direction, '-t', target, '-c', '#{pane_current_path}']
+            command = ['split-window', '-d', direction, '-t', target, '-c', '#{pane_current_path}',
+                       '-P', '-F', '#{pane_id}']
         elif operation == 'attach':
             command = ['attach-session', '-t', target]
         elif operation == 'close':
@@ -183,9 +238,15 @@ def perform(request):
         guard = '#{&&:' + guard + ',#{==:' + VIEW + ',0}}'
         if wid and pane and operation in {'attach', 'split'}:
             fields.extend([('window_id', wid), ('pane_id', pane)])
+        if operation == 'split' and request.get('single'):
+            # A session shortcut must never guess after a concurrent split or
+            # a new window. Check inside the same tmux queue as split-window.
+            fields.extend([('session_windows', '1'), ('window_panes', '1')])
         for fmt, expected in fields:
             guard = '#{&&:' + guard + ',#{==:#{' + fmt + '},' + expected + '}}'
     action = shlex.join(command)
+    if operation == 'create' and setup:
+        action += ' ; ' + shlex.join(setup)
     if operation == 'close':
         # PiMux attaches local clients through grouped views. Close those
         # belonging to this root, just as the local manager does.
@@ -214,7 +275,7 @@ def perform(request):
     output = tmux(socket, *args)
     if output == 'PIMUX_TARGET_CHANGED':
         raise ValueError('The selected target changed. Refresh and select it again.')
-    return output if operation == 'create' else None
+    return output if operation in {'create', 'split'} else None
 
 
 if __name__ == '__main__':

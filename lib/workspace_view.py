@@ -31,13 +31,22 @@ def pair(left, right, width):
     return fit(left, width)
 
 
-def hints(pairs, width):
+def hints(pairs, width, *, register=None):
     """Show only complete keyboard hints. The full list is always under ?."""
-    chosen = []
-    for item in pairs:
-        if key_hints([*chosen, item]).cell_len <= width:
-            chosen.append(item)
-    return key_hints(chosen or pairs[:1])
+    line, end = Text(), 0
+    for key, label in pairs:
+        item = key_hints([(key, label)])
+        start = end + (2 if end else 0)
+        stop = start + item.cell_len
+        if stop > width:
+            continue
+        if register:
+            register(start, stop, key)
+        if end:
+            line.append('  ')
+        line.append_text(item)
+        end = stop
+    return line or key_hints(pairs[:1])
 
 
 def latency_text(view, hid):
@@ -118,10 +127,10 @@ def dashboard_actions(view):
             if sid:
                 add('r', 'refresh', 'Refresh sessions', '刷新会话列表')
             add('n', 'create', 'New session', '新建会话')
-        if pane:
+        if view.split_target():
             add('v', 'split-horizontal', 'Split left / right', '左右分屏')
             add('-', 'split-vertical', 'Split top / bottom', '上下分屏')
-        elif sid:
+        if sid and not pane:
             add('→', 'expand', 'Show panes', '查看分屏')
             add('x', 'close', 'Close session (confirm)', '关闭会话（需确认）')
         if sid:
@@ -170,7 +179,7 @@ def help_lines():
             ('→  ←', tr('View one session’s panes or go back one level', '查看选中会话的分屏，或返回上一级')),
             ('g', tr('Resources. Refresh with r or return with g', '查看资源，按 r 刷新，按 g 返回')),
             ('n', tr('Create a named session', '新建会话')),
-            ('v  -', tr('Split selected pane left/right or top/bottom', '将选中的分屏左右拆分或上下拆分')),
+            ('v  -', tr('Split a single-pane session or the selected pane', '直接拆分单分屏会话，或拆分选中的分屏')),
             ('x', tr('Close a session and its programs after confirmation', '确认后关闭会话及其中的程序')),
             ('r', tr('Refresh the selected connected server', '刷新当前已连接的服务器')),
             ('Esc', tr('Cancel a search or go back one level', '取消搜索或返回上一级')),
@@ -353,7 +362,7 @@ def resource_lines(view, hid, width):
     return lines
 
 
-def footer(view, width):
+def footer(view, width, height=None):
     if view.prompt:
         if view.prompt[0] == 'create':
             return hints([('Enter', tr('create', '创建')), ('Esc', tr('cancel', '取消'))], width)
@@ -370,6 +379,8 @@ def footer(view, width):
         else:
             action = tr('attach', '进入')
             pairs = [('Enter', action), back]
+            if view.split_target():
+                pairs += [('v', tr('Split →', '左右分屏')), ('-', tr('Split ↓', '上下分屏'))]
             if not view.in_panes:
                 pairs.append(('→', tr('panes', '分屏')))
             pairs.append(('/', tr('search', '搜索')))
@@ -386,7 +397,17 @@ def footer(view, width):
                  ('a', tr('add', '添加')), ('i', tr('details', '详情'))]
     else:
         pairs = [('a', tr('add server', '添加服务器')), ('r', tr('reload aliases', '刷新别名')), back]
-    return hints([*pairs, (':', tr('actions', '操作')), ('?', tr('help', '帮助'))], width)
+    pairs += [(':', tr('actions', '操作')), ('?', tr('help', '帮助'))]
+    if view.in_sessions and height and height >= 6:
+        # Capture the same target as the keyboard palette, including the
+        # single pane behind a session row. Padding between labels is inert.
+        origin = view.action_target()
+
+        def button(left, right, key):
+            view.hits.append((height - 1, left, right, (':action', key, origin)))
+
+        return hints(pairs, width, register=button)
+    return hints(pairs, width)
 
 
 def feedback(view, width):
@@ -541,7 +562,7 @@ def render_dashboard(view, width, height):
     for row in page:
         view.hits.append((len(body), 0, width, row.key))
         body.append(session_line(view, row, width) if view.in_sessions else server_line(view, row.key[0], width))
-    return screen(Group(*body), footer(view, width), width, height, message=feedback(view, width))
+    return screen(Group(*body), footer(view, width, height), width, height, message=feedback(view, width))
 
 
 def free_memory(caps):

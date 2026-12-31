@@ -141,6 +141,18 @@ class Dashboard:
             self.session_offset = 0
             self.selected = (hid, sid, *current[:2])
 
+    def split_target(self):
+        """A session row may stand for a pane only when there is exactly one."""
+        if not self.in_sessions or not self.selected[1] or self.editing:
+            return None
+        hid, sid, _, pane = self.selected
+        if pane:
+            return self.selected
+        for session in self.trees[hid]['sessions']:
+            if session['id'] == sid and len(session['panes']) == 1:
+                return hid, sid, *session['panes'][0][:2]
+        return None
+
     def back(self):
         if self.in_panes:
             hid, sid, wid, pane = self.selected
@@ -569,6 +581,8 @@ class Dashboard:
         for row, left, right, key in self.hits:
             if y != row or not left <= x < right:
                 continue
+            if isinstance(key, tuple) and len(key) == 3 and key[0] == ':action':
+                return self.dispatch_action(key[1], key[2])
             if key == ':back':
                 if self.editing:
                     self.end_search(restore=True)
@@ -685,18 +699,18 @@ class Dashboard:
                         if hid in self.preferences.hidden else tr('Server restored.', '已恢复显示。'))
         return False
 
-    def palette_target(self):
+    def action_target(self):
         if not self.selected:
             return None
         hid = self.selected[0]
         tree = self.trees.get(hid)
-        bound = (tree['identity'], tree['instance']) if tree else None
-        return self.selected, self.links[hid].tmux_socket, bound
+        bound = (tree.get('identity'), tree['instance']) if tree else None
+        return self.selected, self.links[hid].tmux_socket, bound, self.split_target()
 
     def open_actions(self):
         from menu_ui import Menu
         from workspace_view import dashboard_actions
-        self.palette_origin = self.palette_target()
+        self.palette_origin = self.action_target()
         context = ''
         if self.selected:
             hid, sid, _, pane = self.selected
@@ -708,16 +722,20 @@ class Dashboard:
             return False
         node = self.palette.chosen
         self.palette = None
-        current, origin = self.palette_target(), self.palette_origin
+        origin = self.palette_origin
         self.palette_origin = None
         if node is None:
             return False
+        return self.dispatch_action(node.key, origin)
+
+    def dispatch_action(self, key, origin):
         # Background refresh can remove a target or replace a server with the
         # same IDs. Never dispatch an action onto the newly highlighted row.
-        if current != origin:
+        if self.action_target() != origin:
             self.message = tr('The target changed. Choose an action again.', '目标已变更，请重新选择操作。')
             return False
-        key = {'Enter': 'KEY_ENTER', 'Tab': 'KEY_TAB', '←': 'KEY_LEFT', '→': 'KEY_RIGHT'}.get(node.key, node.key)
+        key = {'Enter': 'KEY_ENTER', 'Esc': 'KEY_ESCAPE', 'Tab': 'KEY_TAB',
+               '←': 'KEY_LEFT', '→': 'KEY_RIGHT'}.get(key, key)
         return self.on_key(key)
 
     def on_key(self, key):
@@ -872,8 +890,12 @@ class Dashboard:
                 self.select_session(hid)
         elif name == 'h' and self.in_sessions:
             return self.back()
-        elif name in {'v', '-'} and pane:
-            return self.start('horizontal' if name == 'v' else 'vertical', self.selected)
+        elif name in {'v', '-'} and sid:
+            target = self.split_target()
+            if target:
+                return self.start('horizontal' if name == 'v' else 'vertical', target)
+            self.panes()
+            self.message = tr('Choose a pane, then press v or -.', '先选中要拆分的分屏，再按 v 或 -。')
         elif name == 'x' and sid and not pane:
             return self.start('close', self.selected)
         return False
@@ -940,9 +962,26 @@ class Dashboard:
             operation = 'split' if action in {'horizontal', 'vertical'} else action
             if operation == 'attach':
                 self.end_search()
+            options = {'single': not self.in_panes} if operation == 'split' else {}
             result = link.run(operation, instance=instance, target=[sid, wid, pane],
-                              name=self.value if action == 'create' else '', direction=action)
-            self.deliver_tree(hid, link.refresh())
+                              name=self.value if action == 'create' else '', direction=action, **options)
+            if operation == 'attach':
+                # Detach returns to the last selection immediately. The next
+                # screen paint schedules a fresh read on the existing worker.
+                # Writes still recheck live identity and IDs in tmux.
+                self.due[hid] = 0
+                self.manual_refresh.add(hid)
+                return
+            tree = link.refresh()
+            self.deliver_tree(hid, tree)
+            if operation == 'split' and tree['instance'] == instance:
+                created = (hid, sid, wid, result)
+                if result and self.valid(created):
+                    self.end_search()
+                    self.selected, self.session_offset = created, 0
+                    self.message = tr('New pane selected. Enter to attach.', '已选中新分屏，按 Enter 进入。')
+                else:
+                    self.message = tr('New pane no longer available.', '新分屏已不在原窗口中。')
             if operation == 'create' and self.valid((hid, result, '', '')) and result:
                 self.end_search()
                 self.selected = (hid, result, '', '')
@@ -989,8 +1028,7 @@ def manage(inventory, config_files=None, *, latency=False, home=False, inventory
     screen = ExitStack()
     try:
         while True:
-            # Retain the same screen across SSH handshakes and list updates.
-            # Let tmux and other foreground views own their own terminal.
+            # Keep the picker visible until the remote terminal takes over.
             if tty and not console.is_alt_screen:
                 for sig in (signal.SIGTERM, signal.SIGHUP):
                     screen.callback(signal.signal, sig, signal.signal(sig, terminate))
@@ -999,7 +1037,8 @@ def manage(inventory, config_files=None, *, latency=False, home=False, inventory
                        can_refresh=lambda: False, partial=True, activity=dashboard.activity)
             if dashboard.pending is None:
                 return 0
-            if dashboard.pending[0] in ('local', 'proxy', 'attach'):
+            attaching = dashboard.pending[0] == 'attach'
+            if dashboard.pending[0] in ('local', 'proxy'):
                 screen.close()
             if dashboard.pending[0] == 'local':
                 launcher = os.environ.get('PIMUX_LAUNCHER')
@@ -1015,6 +1054,11 @@ def manage(inventory, config_files=None, *, latency=False, home=False, inventory
                     dashboard.message = tr('Could not open local sessions.', '无法打开本机会话。')
                 continue
             dashboard.execute(tty)
+            if tty and attaching:
+                # tmux leaves the alternate buffer on detach. Reclaim it
+                # even after a dropped link, before redrawing the picker.
+                console.set_alt_screen(True)
+                console.show_cursor(False)
     finally:
         try:
             screen.close()

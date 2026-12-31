@@ -8,7 +8,7 @@ Open PiMux in your usual terminal. Your terminal app still controls tabs, fonts,
 
 1. Run `pimux`. Home shows **This Mac**, **My servers** and **Manage servers**. Browse SSH aliases under **All servers**, pin the ones you use with `p` or [add an address](hosts.md#add-your-first-server) with `a`. Press `L` to switch language.
 2. Press `Enter` on a machine. The header shows **SSH** and that server’s name. Press `/` to find a session, command or path. During search, press `Tab` to keep a match or `Esc` to restore your selection.
-3. `Enter` attaches immediately. To choose a pane first, press `→`. `g` shows resources for the same machine. `Enter` also attaches from the resource view. Use the server’s tmux prefix, usually `Ctrl-b`, then `d` to detach.
+3. `Enter` attaches immediately. `→` lets you choose a pane first. `g` shows resources for this machine. In a single-pane session, use `v` or `-` right on the session row, then `Enter` to open the new split. Once inside, click a [PiMux split button](shortcuts.md) if shown. To leave programs running, click **detach** or use the displayed prefix then `d`.
 4. In the picker, `Esc` goes back one level on every screen size. Press `b` for Home. Connect another host and press `G` to compare free memory. Use a second terminal tab for simultaneous input.
 
 PiMux highlights the last successful host at startup and waits for you to connect. Press `i` to review [SSH jumps, Tailscale and forwards](networking.md). Press `s` on the connected server or session list to check another tmux socket.

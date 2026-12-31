@@ -91,7 +91,8 @@ def build(out, update_readme=False):
     for path in (SITE / "assets").iterdir():
         if path.is_file() and not path.name.startswith("."):
             shutil.copyfile(path, assets / path.name)
-    shutil.copyfile(ROOT / "docs/screenshots/workspace.png", assets / "workspace.png")
+    for image in ("workspace.png", "workspace-zh.png"):
+        shutil.copyfile(ROOT / "docs/screenshots" / image, assets / image)
     urls = []
     for code in ("en", "zh"):
         lang = Language(code)

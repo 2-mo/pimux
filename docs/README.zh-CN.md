@@ -39,7 +39,9 @@ curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o insta
 | 运行 `pimux`，选本机、常用服务器或**全部服务器**。 | 运行 `pimux` 浏览，或用 `pimux -n vision` 开始一个项目。 |
 | 按 `p` 收藏 SSH 别名，或按 `a` [手动添加服务器](hosts.zh-CN.md)。 | 按 `/` 查找分屏，`d` 预览，`Enter` 进入。 |
 | 按 `Enter` 连接，`/` 搜索，`→` 查看分屏，`g` 看资源。 | 先按 `Ctrl-a` 并松开，再按 `g` 查看本机 GPU。 |
-| `Enter` 进入。离开时用远端的 tmux 快捷键，通常是 `Ctrl-b` 后按 `d`。 | `Ctrl-a` 后按 `d` 离开，运行 `pimux -n vision` 回到原会话。 |
+| `Enter` 进入。只有一个分屏时，在会话行按 `v` 就能在旁边开一个。 | 点**离开**或按 `Ctrl-a` 再按 `d`，用 `pimux -n vision` 回到原会话。 |
+
+**进入 PiMux 工作区后**，点底栏的**左右分屏**或**上下分屏**，新终端会沿用当前目录。点**放大**专注一块，点**还原**回到原布局。可点击底栏需要由 PiMux 管理的 tmux 3.4 及以上版本，终端需允许鼠标上报。tmux 3.2 起可用[键盘操作](shortcuts.zh-CN.md)。原生远端 tmux 沿用自己的按键，通常按 `Ctrl-b` 再按 `d` 离开。
 
 每屏只高亮一个目标。按 `Esc` 逐层返回，`b` 回首页切换机器，`G` 对比已连接机器的显存。按 `Tab` 打开本机会话时，首页会保留 SSH 连接。
 

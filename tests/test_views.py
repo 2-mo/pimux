@@ -118,7 +118,9 @@ def test_tree_menu_expands_groups_and_keeps_hidden_shortcuts(tmp_path):
     result = tmp_path / "selection"
     view = Menu(result)
     assert "workspace" in view.expanded and not result.exists()
+    assert view.selected == "manager"
     view.on_key("KEY_DOWN")
+    assert view.selected == "split-horizontal"
     view.on_key("KEY_LEFT")
     assert view.selected == "workspace"
     view.on_key("KEY_LEFT")

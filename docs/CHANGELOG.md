@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Split, zoom, open sessions or detach from the bottom bar in a PiMux-managed tmux 3.4+ workspace. Show the host alongside the session. Keep the prefix shortcuts on older and shared servers.
+- Split a single-pane session directly in the remote picker. Highlight the new pane and reject stale targets when a second client changes the layout.
+- Keep the installed shell path when upgrading live sessions. Use the installed theme and language when the remote picker creates the first session on a standard PiMux server.
+
 - Keep the selected row visible while connecting and distinguish the SSH handshake from reading sessions. Pause motion for authentication prompts. Use `M` in the picker or `pimux motion off` to keep only text feedback.
 
 - Open Home on Mac with local sessions, favorite servers and a separate list of SSH aliases. Keep authenticated connections open when visiting local sessions.

@@ -127,6 +127,8 @@ h2 {font-size: clamp(34px, 3.5vw, 52px); letter-spacing: -.052em}
 .work {background: #eeede7; padding: 86px 0}
 .work .wrap, .install .wrap {display: grid; grid-template-columns: 33% minmax(0, 1fr); gap: 7%; align-items: center}
 .work img {border-radius: 11px; box-shadow: 0 16px 36px -14px #3034324d}
+.work figure a {display: block; cursor: zoom-in}
+.work figcaption {margin-top: 16px; color: var(--gray); font-size: 13px; text-wrap: pretty}
 .copy h2, .install h2 {margin: 18px 0 22px}
 .text-link, .source {gap: 7px; width: fit-content; font-weight: 540; font-size: 15px; margin-top: 24px;
   color: var(--link)}

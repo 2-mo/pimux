@@ -116,6 +116,9 @@ def test_landing_installers_and_real_dashboard_previews(website):
     for language, prefix, readme in (("en", "", PROJECT / "README.md"),
                                     ("zh", "zh/", PROJECT / "docs/README.zh-CN.md")):
         home = (output / prefix / "index.html").read_text()
+        workspace = "workspace-zh.png" if language == "zh" else "workspace.png"
+        assert f'assets/{workspace}' in home
+        assert (output / 'assets' / workspace).read_bytes() == (PROJECT / 'docs/screenshots' / workspace).read_bytes()
         assert home.count('class="cue" aria-hidden="true"') == 5
         translated = (output / prefix / "docs/install/index.html").read_text()
         assert {"install", "mac", "linux", "memory", "sessions", "panes", "route", "servers"} <= set(pages[BASE + prefix].anchors)
@@ -132,6 +135,7 @@ def test_landing_installers_and_real_dashboard_previews(website):
                 assert content in text and str(Path.home()) not in text
                 if view in ("sessions", "panes"):
                     assert "studio" not in text and text.count("▌") == 1
+                    assert "Ctrl-a" in text  # Same PiMux workspace as the training example.
                 if view == "panes":
                     assert "evaluation" not in text
                 assert "script" not in svg.read_text().lower()

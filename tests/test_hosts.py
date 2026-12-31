@@ -381,6 +381,33 @@ def test_cancelling_background_request_reaps_lingering_child(tmp_path):
         os.kill(int(pidfile.read_text()), 0)
 
 
+def test_first_create_ignores_unmanaged_files_and_custom_runtimes(tmp_path, monkeypatch):
+    from remote_workspace import installed_workspace
+
+    monkeypatch.setenv('HOME', str(tmp_path))
+    cfg = tmp_path / '.config/pimux'
+    cfg.mkdir(parents=True)
+    exe = tmp_path / '.local/bin/pimux'
+    exe.parent.mkdir(parents=True)
+    for path, source in ((exe, 'bin/pimux'), (cfg / 'shell.bash', 'lib/shell.bash'),
+                         (cfg / 'tmux.conf', 'config/tmux.conf')):
+        path.write_bytes((ROOT / source).read_bytes())
+        path.chmod(0o755 if path == exe else 0o644)
+    assert installed_workspace('pimux') == (cfg / 'tmux.conf', 'en')
+    assert installed_workspace('default') == installed_workspace('other') == (None, None)
+    (cfg / 'runtime.conf').write_text('/usr/bin/tmux\ndefault\n/usr/bin/tmux\n')
+    assert installed_workspace('pimux') == (None, None)
+    (cfg / 'runtime.conf').unlink()
+    (cfg / 'tmux.conf').chmod(0o666)
+    assert installed_workspace('pimux') == (None, None)
+    (cfg / 'tmux.conf').chmod(0o644)
+    (cfg / 'tmux.conf').write_text('set -g prefix C-b\n')
+    assert installed_workspace('pimux') == (None, None)
+    (cfg / 'tmux.conf').unlink()
+    (cfg / 'tmux.conf').symlink_to(ROOT / 'config/tmux.conf')
+    assert installed_workspace('pimux') == (None, None)
+
+
 def test_remote_session_tree_is_one_read_and_checks_metadata(monkeypatch):
     import remote_workspace
     from workspace_connection import read_tree
@@ -467,6 +494,40 @@ def test_dashboard_search_scope_restoration_and_pane_targets(tmp_path):
         view.close()
 
 
+def test_detach_redraws_selection_without_waiting_for_a_network_read(tmp_path, monkeypatch):
+    from threading import Event
+
+    view = picker(tmp_path)
+    gate = Event()
+    try:
+        view.on_key('KEY_ENTER')
+        selected = view.selected
+        link = view.links[selected[0]]
+        tree = view.trees[selected[0]]
+        calls = []
+
+        def refresh(cancel):
+            assert gate.wait(timeout=5)
+            return tree
+
+        monkeypatch.setattr(link, 'run', lambda action, **kw: calls.append(action))
+        monkeypatch.setattr(link, 'refresh', refresh)
+        assert view.on_key('KEY_ENTER')
+        view.execute(None)
+        assert calls == ['attach'] and view.selected == selected
+        view.refresh()
+        assert selected[0] in view.jobs and not view.jobs[selected[0]].done()
+        assert 'Sessions' in display_picker(view) and view.selected == selected
+        assert view.on_key('KEY_LEFT') is False and not view.in_sessions
+        gate.set()
+        view.jobs[selected[0]].result(timeout=5)
+        view.refresh()
+        assert not view.in_sessions and not view.manual_refresh
+    finally:
+        gate.set()
+        view.close()
+
+
 def test_pinned_servers_survive_multiple_open_pickers_and_remain_local(tmp_path):
     first, second = picker(tmp_path), picker(tmp_path)
     try:
@@ -515,6 +576,73 @@ def test_dashboard_mouse_keyboard_and_confirmation_fit_both_layouts(tmp_path, wi
         assert 'confirm close' in lines[-1]
         assert not view.on_key(mouse(0, 0)) and not view.prompt
         assert view.pending is None
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize('lang,shortcut,direction', [('zh', '-', 'vertical'), ('en', 'v', 'horizontal')])
+def test_picker_splits_a_single_pane_from_the_footer_and_selects_the_new_id(
+        tmp_path, monkeypatch, lang, shortcut, direction):
+    from rich.cells import cell_len
+    monkeypatch.setenv('PIMUX_LANGUAGE', lang)
+    view = picker(tmp_path)
+    try:
+        view.on_key('KEY_ENTER')
+        old = view.trees['alpha']
+        tree = copy.deepcopy(old)
+        tree['sessions'][0]['panes'].append(['@0', '%8', 0, 1, 'run', 'bash', '/tmp', False, False])
+        calls = []
+
+        def run(operation, **kwargs):
+            calls.append((operation, kwargs))
+            return '%8'
+
+        monkeypatch.setattr(view.links['alpha'], 'run', run)
+        monkeypatch.setattr(view.links['alpha'], 'refresh', lambda: tree)
+        line = display_picker(view, 80, 24).splitlines()[-1]
+        label = '上下分屏' if lang == 'zh' else 'Split →'
+        col = cell_len(line[:line.index(shortcut + ' ' + label)])
+        assert not view.click((col - 1, 23)) and not view.pending
+        assert view.click((col + 3, 23))
+        assert view.pending == (direction, ('alpha', '$0', '@0', '%0'), old['instance'])
+        view.execute(None)
+        assert len(calls) == 1 and calls[0][0] == 'split'
+        assert calls[0][1]['single'] and calls[0][1]['target'] == ['$0', '@0', '%0']
+        assert calls[0][1]['direction'] == direction
+        assert view.in_panes and view.selected == ('alpha', '$0', '@0', '%8')
+        assert display_picker(view, 80, 24).count('▌') == 1
+        assert view.on_key('KEY_ENTER')
+        assert view.pending == ('attach', view.selected, tree['instance'])
+    finally:
+        view.close()
+
+
+def test_session_split_does_not_guess_or_follow_a_stale_click(tmp_path):
+    view = picker(tmp_path)
+    try:
+        view.on_key('KEY_ENTER')
+        original = display_picker(view, 80, 12).splitlines()[-1]
+        x = original.index('v Split')
+        # A background update can replace the only pane under the session.
+        tree = copy.deepcopy(view.trees['alpha'])
+        tree['sessions'][0]['panes'][0][1] = '%77'
+        view.deliver_tree('alpha', tree)
+        assert not view.click((x, 11)) and not view.pending
+        assert 'changed' in view.message
+        assert view.on_key('v')
+        assert view.pending[1] == ('alpha', '$0', '@0', '%77')
+        view.pending = None
+        view.on_key('KEY_DOWN')
+        assert 'Split' not in display_picker(view, 80, 12).splitlines()[-1]
+        assert not view.on_key('-') and not view.pending and view.in_panes
+        assert 'Choose a pane' in view.message
+        view.on_key('KEY_DOWN')
+        assert view.on_key('-') and view.pending[1] == ('alpha', '$1', '@4', '%4')
+        view.pending = None
+        view.on_key('KEY_LEFT')
+        for key in '/v-':
+            assert not view.on_key(key) and not view.pending
+        assert view.query == 'v-'
     finally:
         view.close()
 
