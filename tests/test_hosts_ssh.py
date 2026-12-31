@@ -689,7 +689,8 @@ def test_manual_server_first_key_local_roundtrip_and_changed_key(endpoints, tmp_
     master, slave = os.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
     mode = termios.tcgetattr(slave)
-    env = dict(os.environ, TERM='xterm-256color', TMUX_TMPDIR=str(tmp_path), PIMUX_HOME_VIEW='servers')
+    env = dict(os.environ, TERM='xterm-256color', TMUX_TMPDIR=str(tmp_path), PIMUX_HOME_VIEW='servers',
+               PIMUX_MOTION='on')
     # Model a local workstation even if the fixture runner itself uses SSH.
     for name in ('SSH_TTY', 'SSH_CONNECTION'):
         env.pop(name, None)
@@ -730,11 +731,15 @@ def test_manual_server_first_key_local_roundtrip_and_changed_key(endpoints, tmp_
         assert not known.exists() and (ssh / 'config').read_text() == original
         assert fetch(inventory)[0]['status'] == 'host_key_error'
         assert not known.exists()
-        see(b'\r', 'SHA256:', 'yes/no')
+        see(b'\r', 'Connecting to', 'SHA256:', 'yes/no')
+        assert b'\033[?1049l' not in output
+        # Several animation frames would be due. The prompt owns the TTY.
+        assert not select.select([master], [], [], .36)[0]
         see(b'no\r', 'Home', 'verification failed')
         assert not known.exists() or not known.read_bytes()
         see(b'\r', 'SHA256:', 'yes/no')
-        see(b'yes\r', 'SSH  /', 'Sessions', 'shared')
+        see(b'yes\r', 'Reading sessions on', 'SSH  /', 'Sessions', 'shared')
+        assert b'\033[?1049l' not in output
         assert known.is_file() and known.read_bytes()
         assert not (ssh / 'known_hosts').exists()
         saved = known.read_bytes()
@@ -762,5 +767,66 @@ def test_manual_server_first_key_local_roundtrip_and_changed_key(endpoints, tmp_
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGTERM)
             wait_terminal(process, master, timeout=8)
+        os.close(master)
+        os.close(slave)
+
+
+@pytest.mark.parametrize('key,phase,signal_no', [
+    (b'\r', b'Reading sessions on', signal.SIGINT),
+    (b'g', b'Reading resources from', signal.SIGINT),
+    (b'\r', b'Reading sessions on', signal.SIGTERM),
+])
+def test_foreground_motion_cancels_without_losing_terminal_or_selection(endpoints, tmp_path, key, phase, signal_no):
+    import fcntl
+    import select
+    import struct
+    import termios
+    from tests.test_pimux import wait_terminal
+
+    manifest, mode, _ = endpoints
+    mode('timeout')
+    config = tmp_path / 'wait.json'
+    config.write_text(json.dumps(dict(version=1, hosts=[manifest['hosts'][1]])))
+    env = dict(os.environ, TERM='xterm-256color', PIMUX_MOTION='on', TMUX_TMPDIR=str(tmp_path))
+    master, slave = os.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+    original = termios.tcgetattr(slave)
+    process = subprocess.Popen([str(ROOT / 'bin/pimux'), 'hosts', '--config', str(config), 'manage'],
+                               env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+    output = bytearray()
+
+    def see(*parts):
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            if all(part in output for part in parts):
+                return
+            if select.select([master], [], [], .05)[0]:
+                output.extend(os.read(master, 65536))
+        pytest.fail(output.decode(errors='replace')[-1200:])
+
+    try:
+        see(b'Remote servers', b'Fixture beta')
+        output.clear()
+        os.write(master, key)
+        see(phase, b'Ctrl-C')
+        output.clear()
+        see(b'\0337\033[H', b'\0338')
+        assert b'\033[?1049l' not in output
+        children = subprocess.check_output(['pgrep', '-P', str(process.pid)]).split()
+        output.clear()
+        process.send_signal(signal_no)
+        if signal_no == signal.SIGINT:
+            see(b'Remote servers', b'Fixture beta', b'cancelled.', '▌'.encode())
+            assert b'\033[?1049l' not in output
+            os.write(master, b'q')
+        assert wait_terminal(process, master, output=output) == (0 if signal_no == signal.SIGINT else 143)
+        assert b'\033[?1049l' in output and termios.tcgetattr(slave) == original
+        for child in children:
+            with pytest.raises(ProcessLookupError):
+                os.kill(int(child), 0)
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            wait_terminal(process, master)
         os.close(master)
         os.close(slave)

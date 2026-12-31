@@ -2,7 +2,7 @@
 # Modified for PiMux language, mouse events and terminal cleanup. See LICENSE.
 """The small terminal surface needed by the bundled GPU dashboard."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import os
 import signal
 import sys
@@ -122,7 +122,7 @@ class ScreenPainter:
         self.size = None
         self.lines = []
 
-    def paint(self, frame, width, height, focus=None):
+    def paint(self, frame, width, height, focus=None, *, marker=""):
         lines = frame.split("\n")
         if self.size != (width, height) or len(lines) != len(self.lines) or len(lines) < 2:
             output = "\033[H\033[2J" + frame
@@ -134,7 +134,7 @@ class ScreenPainter:
                 if index == focus or lines[index] != self.lines[index]:
                     output += f"\033[{index + 1};1H\033[2K" + lines[index]
         self.size, self.lines = (width, height), lines
-        sys.stdout.write(output)
+        sys.stdout.write(output + marker)
         sys.stdout.flush()
 
 
@@ -143,26 +143,30 @@ def display_screen(partial):
     if not partial:
         with Live(console=console, screen=True, auto_refresh=False,
                   redirect_stdout=False, redirect_stderr=False) as live:
-            yield lambda body, size, full: live.update(body, refresh=True)
+            yield lambda body, size, full, marker: live.update(body, refresh=True)
         return
     painter = ScreenPainter()
 
-    def update(body, size, full):
+    def update(body, size, full, marker):
         if full:
             painter.size = None
         with console.capture() as capture:
             console.print(body, width=size[0], end="")
-        painter.paint(capture.get().rstrip("\n"), *size)
+        painter.paint(capture.get().rstrip("\n"), *size, marker=marker)
 
-    with console.screen():
+    with nullcontext() if console.is_alt_screen else console.screen():
         yield update
 
 
-def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None, partial=False):
+def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None, partial=False, activity=None):
     refresh()
     if not console.is_terminal or not sys.stdin.isatty():
         console.print(render(console.width, console.height))
         return 0
+    indicator = None
+    if partial and activity:
+        from terminal_motion import Indicator
+        indicator = Indicator(console)
     aliases = {"\r": "KEY_ENTER", "\n": "KEY_ENTER", "\x1b": "KEY_ESCAPE",
                "KEY_EXIT": "KEY_ESCAPE"}
 
@@ -172,11 +176,17 @@ def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None, partial
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
         with terminal_input() as term, display_screen(partial) as paint:
+            def draw(size, full):
+                body = render(*size)
+                marker = indicator.redraw(*size, activity()) if indicator else ""
+                paint(body, size, full, marker)
+
             size = (console.width, console.height)
-            paint(render(*size), size, True)
+            draw(size, True)
             due = time.monotonic() + interval
             while True:
-                key = term.inkey(timeout=min(0.2, max(0, due - time.monotonic())), esc_delay=0.05)
+                deadline = min(due, indicator.due) if indicator and indicator.due is not None else due
+                key = term.inkey(timeout=min(0.2, max(0, deadline - time.monotonic())), esc_delay=0.05)
                 changed = False
                 if key:
                     name = key.name if key.is_sequence else str(key)
@@ -196,7 +206,12 @@ def run_screen(render, on_key, refresh, *, interval=1, can_refresh=None, partial
                 new_size = (console.width, console.height)
                 if changed or new_size != size:
                     size = new_size
-                    paint(render(*size), size, bool(key and name == "\x0c"))
+                    draw(size, bool(key and name == "\x0c"))
+                elif indicator and indicator.due is not None:
+                    marker = indicator.tick(time.monotonic())
+                    if marker:
+                        sys.stdout.write(marker)
+                        sys.stdout.flush()
     except KeyboardInterrupt:
         return 0
     finally:

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the selected row visible while connecting and distinguish the SSH handshake from reading sessions. Pause motion for authentication prompts. Use `M` in the picker or `pimux motion off` to keep only text feedback.
+
 - Open Home on Mac with local sessions, favorite servers and a separate list of SSH aliases. Keep authenticated connections open when visiting local sessions.
 - Show a single list of sessions or panes at every width. Keep the selected machine visible and restore the cursor when going back.
 - Add, edit and remove manual server entries inside PiMux. Support jump hosts, optional identity paths, explicit first-key verification and hide/restore for discovered servers.

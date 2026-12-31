@@ -97,7 +97,7 @@ install_files() (
         host_latency.py workspace_view.py ssh_route.py ssh_discovery.py
         ssh_hop.py access_preview.py access_setup.py access_agent.py access_identity.py access_transport.py
         ssh_askpass.py ui.bash manager.bash manager_ui.py session_index.py navigation.py
-        menu_ui.py layout_ui.py gpu.bash gpu.py gpu_ui.py theme.py
+        menu_ui.py layout_ui.py gpu.bash gpu.py gpu_ui.py theme.py terminal_motion.py
         inspect_ui.py macos.py ports.py disk.py network.py window_details.py
         utility_ui.py environment.py environment_ui.py environment.bash proxy_ui.py proxy_status.py
         proxy.bash command_status.bash shell.bash bashrc

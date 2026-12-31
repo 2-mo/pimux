@@ -16,6 +16,7 @@ from gpu_ui import ScreenPainter, TITLE_STYLE, console, input_field, key_hints, 
 from inspect_ui import text
 from session_index import snapshot
 from navigation import entries as navigation_entries, row as navigation_row
+import terminal_motion as motion
 
 TEXT = "#d8dce4"
 MUTED = "#8993a7"
@@ -132,9 +133,9 @@ def entry_row(entry, width, *, searching=False, state_column=False):
     return line
 
 
-def render(entries, navigation, *, width, height, selected, count, query="", searching=False, error="",
+def render(entries, navigation, *, width, height, selected, count, query="", searching=False, error="", notice="",
            nav_focused=False, nav_selected="manager", nav_offset=0, query_cursor=0):
-    heading = text(" PiMux", TITLE_STYLE)
+    heading = text("  PiMux", TITLE_STYLE)
     if os.environ.get("SSH_TTY") or os.environ.get("SSH_CONNECTION"):
         machine = "SSH · " + text(os.uname().nodename).plain
     else:
@@ -229,6 +230,8 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
             if width >= 80:
                 actions.append(("p", tr("unpin" if focused.pinned else "pin", "取消置顶" if focused.pinned else "置顶")))
         message = Group(message, key_hints(actions)) if focused and focused.path and width < 64 else key_hints(actions)
+    if notice:
+        message = text(notice, CYAN)
     return screen(Group(*body), key_hints(hints), width, height, message=message)
 
 
@@ -272,6 +275,21 @@ class FramePainter(ScreenPainter):
     """
     sampled = None
 
+    def __init__(self):
+        super().__init__()
+        self.mode = motion.preference()
+        self.indicator = motion.Indicator(console)
+
+    def delay(self):
+        if self.indicator.due is not None:
+            return f"{max(.001, self.indicator.due - time.monotonic()):.3f}"
+        return ""
+
+    def tick(self, control):
+        sys.stdout.write(self.indicator.tick(time.monotonic()))
+        sys.stdout.flush()
+        print(self.delay(), file=control, flush=True)
+
     def panes(self, binary, socket):
         if self.sampled is None or time.monotonic() - self.sampled >= .06:
             self.index = snapshot(binary, socket)
@@ -279,7 +297,7 @@ class FramePainter(ScreenPainter):
         return self.index
 
 
-def draw_frame(request, binary, socket, pins, control, painter):
+def draw_frame(request, binary, socket, pins, control, painter, notice=""):
     (language, width, height, selected, offset, visible, searching, query, cursor, error,
      focus, nav_id, nav_offset, sid, wid, pane, expanded, *nodes) = request
     os.environ["PIMUX_LANGUAGE"] = language
@@ -301,13 +319,16 @@ def draw_frame(request, binary, socket, pins, control, painter):
     entries = [replace(entry, selected=i == selected) for i, (_, entry) in enumerate(page, offset)]
     with console.capture() as capture:
         console.print(render(entries, navigation, width=width, height=height, selected=selected,
-                             count=len(rows), query=query, searching=searching == "true", error=error,
+                             count=len(rows), query=query, searching=searching == "true", error=error, notice=notice,
                              nav_focused=focus == "true", nav_selected=nav_id,
                              nav_offset=int(nav_offset), query_cursor=int(cursor)), end="", width=width)
-    painter.paint(capture.get().rstrip("\n"), width, height, 3 + selected - offset)
-    # Only machine IDs cross back to Bash. A click acts on the exact row *drawn*,
+    cue = None if searching == "true" or error or not motion.enabled(console, painter.mode) else (focus, "idle")
+    marker = painter.indicator.redraw(width, height, cue)
+    painter.paint(capture.get().rstrip("\n"), width, height, 3 + selected - offset, marker=marker)
+    # Only frame timing and IDs cross back to Bash. A click acts on the exact row *drawn*,
     # even if another client has since renamed a window or reordered the list.
-    print(len(rows), selected, offset, focus, server or 0, len(page), file=control)
+    delay = painter.delay()
+    print(len(rows), selected, offset, focus, server or 0, len(page), *([delay] if delay else []), file=control)
     for target, entry in page:
         print("|".join((*target, entry.pane_index)), file=control)
     control.flush()
@@ -321,7 +342,14 @@ def main(binary, socket, pins):
             print("|".join((node.identity, node.parent, node.key)), file=control)
         print("", file=control, flush=True)
         painter = FramePainter()
+        notice = ""
         for line in sys.stdin.buffer:
+            if line == b"motion\n":
+                painter.mode, notice = motion.toggle(console, painter.mode, tr)
+                continue
+            if line == b"tick\n":
+                painter.tick(control)
+                continue
             if line == b"\n":
                 painter = FramePainter()
                 continue
@@ -333,7 +361,8 @@ def main(binary, socket, pins):
             if cols and rows and request[1:3] != [str(cols), str(rows)]:
                 print("resize", cols, rows, file=control, flush=True)
                 continue
-            draw_frame(request, binary, socket, pins, control, painter)
+            draw_frame(request, binary, socket, pins, control, painter, notice)
+            notice = ""
     return 0
 
 

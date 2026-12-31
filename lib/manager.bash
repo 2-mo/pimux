@@ -69,7 +69,7 @@ manager() (
     local sid wid key answer name current='' error='' i count root resized=false
     local query='' query_cursor=0 searching=false suggestion current_window='' current_pane='' preview_target pane
     local navigation=false nav_index nav_position=0 nav_id=manager nav_focus=false nav_offset=0
-    local server_pid ui_pid ui_in ui_out terminal_fd action_file action_id
+    local server_pid ui_pid ui_in ui_out terminal_fd action_file action_id motion_delay
     local nav_identity nav_parent nav_key repaint=false search_root='' search_window='' search_offset=0
     local -a roots=() windows=() panes=() pane_indices=()
     local -a nav_ids=() nav_parents=() nav_keys=() nav_visible=()
@@ -130,7 +130,7 @@ manager() (
             done
             printf '\n'
         } >&"$ui_in"
-        read -r -u "$ui_out" count selected offset nav_focus server_pid page_size || return 1
+        read -r -u "$ui_out" count selected offset nav_focus server_pid page_size motion_delay || return 1
         if [[ $count == resize ]]; then
             cols=$selected; rows=$offset; selected=$prior_selected; offset=$prior_offset; nav_focus=$prior_focus
             return 0
@@ -140,6 +140,18 @@ manager() (
             IFS='|' read -r -u "$ui_out" "roots[$index]" "windows[$index]" "panes[$index]" "pane_indices[$index]" || return 1
         done
         current=''; current_window=''; current_pane=''
+    }
+    manager_read_key() {
+        # Bash grants each animation frame only while it still owns the TTY.
+        # The renderer never writes asynchronously into tmux or a prompt.
+        while [[ -n $motion_delay ]]; do
+            if read_ui_key "$motion_delay"; then return 0
+            elif (( $? <= 128 )); then return 1; fi
+            [[ $resized == false ]] || return 1
+            printf 'tick\n' >&"$ui_in" || return 1
+            read -r -u "$ui_out" motion_delay || return 1
+        done
+        read_ui_key
     }
     manager_check_target() {
         local sid=${roots[selected]} wid=${windows[selected]} pane=${panes[selected]}
@@ -186,7 +198,7 @@ manager() (
         error=''
         key=''
         resized=false
-        read_ui_key || { [[ $resized == true ]] && continue; return; }
+        manager_read_key || { [[ $resized == true ]] && continue; return; }
         key=$PIMUX_KEY
         navigation=false
         [[ $key != ignored ]] || continue
@@ -333,6 +345,7 @@ manager() (
                 fi
                 nav_focus=false; searching=true; query_cursor=${#query}; selected=0; offset=0 ;;
             r|$'\014') repaint=true ;;
+            M) printf 'motion\n' >&"$ui_in" ;;
             s) nav_focus=false ;;
             u) manager_view __update ;;
             q|$'\e') return ;;

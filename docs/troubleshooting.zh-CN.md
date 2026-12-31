@@ -56,6 +56,18 @@ tmux -L default list-sessions
 
 PiMux 不启动 SSH 配置中的端口转发。先确认远端服务仍在监听，查看本机端口被哪个进程占用，再恢复[独立隧道](networking.zh-CN.md#单独保持需要的隧道)。也检查编辑器连接是否还在。保存 shell 代理无法重新打开隧道。
 
+## 终端动效
+
+切换页面时，标题旁的标记会短暂亮起。读取资源、统计目录大小时，它会随任务运行，后台检查会话时保持静止。终端刷新慢时，可以到首页按 `M` 关闭，也可以在命令行设置。
+
+| 命令 | 效果 |
+| --- | --- |
+| `pimux motion off` | 关闭动效，保留进度文字和选中行高亮。 |
+| `pimux motion auto` | 恢复默认。设置了 `NO_COLOR` 或终端禁用颜色时关闭动效。 |
+| `pimux motion on` | 允许在关闭颜色时使用动效。 |
+
+运行 `pimux motion` 查看当前偏好。命令行修改后，重新打开页面即可生效。设置保存在 `~/.config/pimux/motion`。只想临时关闭一次，运行 `PIMUX_MOTION=off pimux`。环境变量优先于已保存的偏好和 `M`。输出重定向或 `TERM=dumb` 时始终保持静止。
+
 ## 空白画面、剪贴板或颜色异常
 
 试用 `pimux theme light`、`pimux theme dark` 或 `pimux theme auto`，然后重新打开页面。检查 `infocmp tmux-256color`。如果全屏应用崩溃后留下鼠标报告模式，可以在 shell 提示符处用**工作区 → 重置鼠标和屏幕模式**。运行 `pimux doctor --clipboard` 会发送测试文本，粘贴到本机编辑器检查 OSC 52 支持。按 `Ctrl-a` 再按 `]` 仍可粘贴 tmux 缓冲区。

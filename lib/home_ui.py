@@ -89,7 +89,7 @@ def render_home(view, width, height):
     found = sum('ssh_config' in link.host for link in links.values())
     saved = favorites(view)
     compact = height < 12 + max(1, len(saved)) + int(':hidden' in keys)
-    title = Text(' PiMux  /  ' + tr('Home', '首页'), style=TITLE_STYLE)
+    title = Text('  PiMux  /  ' + tr('Home', '首页'), style=TITLE_STYLE)
     nav = hints([('L', tr('中文', 'English')), ('?', tr('help', '帮助'))], width - title.cell_len - 2)
     top = [pair(title, nav, width)]
     if not compact:

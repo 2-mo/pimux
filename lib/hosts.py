@@ -252,7 +252,7 @@ def ssh_command(host, *, workspace=False):
     return argv + ['-p', str(host['port']), '-l', host['user'], '--', host['address'], REMOTE_COMMAND]
 
 
-async def exchange(argv, payload, timeout, env=None, *, cancel=None):
+async def exchange(argv, payload, timeout, env=None, *, cancel=None, progress=None):
     # Own OS pipe descriptors directly. Closing them after kill cannot depend
     # on asyncio StreamReader flow control or a child keeping a pipe open.
     process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -270,6 +270,8 @@ async def exchange(argv, payload, timeout, env=None, *, cancel=None):
             if cancel is not None and cancel.is_set():
                 raise ConnectionAbortedError('Request cancelled')
             if time.monotonic() >= deadline: raise TimeoutError('Host snapshot deadline exceeded')
+            if progress:
+                progress()
             for key, event in selector.select(0):
                 if event == selectors.EVENT_WRITE:
                     try: offset += os.write(key.fd, payload[offset:offset + 65536])
@@ -312,7 +314,7 @@ def snapshot_request(host, public_fingerprint=None, *, resources_only=False):
     return nonce, payload
 
 
-async def fetch_host(host, public_fingerprint=None, tty=None, *, resources_only=False):
+async def fetch_host(host, public_fingerprint=None, tty=None, *, resources_only=False, progress=None):
     import access_identity
     from access_transport import connection, accepted_public_key
     result = dict(host_id=host['host_id'], name=host['name'], address=host.get('address', host.get('alias')),
@@ -322,7 +324,11 @@ async def fetch_host(host, public_fingerprint=None, tty=None, *, resources_only=
         choice = access_identity.load(host)
         with connection(host, tty=tty if choice else None,
                         key_only=access_identity.identity(choice['key']) if choice else None) as (argv,env,root):
-            status, out, err = await exchange(argv, payload, 120 if tty and choice else host['timeout'], env=env)
+            if progress:
+                env['PIMUX_AUTH_SCREEN'] = '1'
+            options = {'progress': lambda: progress(root)} if progress else {}
+            status, out, err = await exchange(argv, payload, 120 if tty and choice else host['timeout'],
+                                              env=env, **options)
             from ssh_route import ssh_failure
             failure = ssh_failure(root) if status else None
             diagnostics = []

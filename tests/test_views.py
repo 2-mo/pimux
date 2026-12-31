@@ -344,10 +344,19 @@ def test_disk_mounts_keep_one_whole_filesystem_per_device_and_hide_system_mounts
 
 
 def test_disk_usage_reads_each_mount_and_isolates_a_stalled_one(tmp_path, monkeypatch):
-    usage = disk.read_usage([disk.Mount(str(tmp_path), "", "")])[str(tmp_path)]
-    native = os.statvfs(tmp_path)
-    assert usage.total == native.f_blocks * (native.f_frsize or native.f_bsize)
-    assert usage.free == native.f_bavail * (native.f_frsize or native.f_bsize)
+    import json
+    # Disk writes between separate statvfs calls can change free space and
+    # inode counts. Compare all fields against the same native observation.
+    report = tmp_path / "statvfs.json"
+    with monkeypatch.context() as scope:
+        capture = f"\nimport json\nwith open({str(report)!r}, 'w') as f: json.dump(s, f)\n"
+        scope.setattr(disk, "STATVFS", disk.STATVFS + capture)
+        usage = disk.read_usage([disk.Mount(str(tmp_path), "", "")])[str(tmp_path)]
+    native = os.statvfs_result(json.loads(report.read_text()))
+    block = native.f_frsize or native.f_bsize
+    assert usage == disk.Usage(native.f_blocks * block, (native.f_blocks - native.f_bfree) * block,
+                               native.f_bavail * block, native.f_files, native.f_files - native.f_ffree)
+    assert disk.parse_statvfs("1024 100 30 20 1000 60") == disk.Usage(102400, 71680, 20480, 1000, 940)
     stalled = f"import sys, time\nif sys.argv[1] == {str(tmp_path)!r}: time.sleep(30)\n"
     monkeypatch.setattr(disk, "STATVFS", stalled + disk.STATVFS)
     started = time.monotonic()
@@ -390,7 +399,8 @@ def test_disk_view_marks_current_directory_full_and_unanswered_mounts(monkeypatc
     assert view.visible()[view.selected].path == "/data1"
 
 
-def test_folder_sizes_list_largest_first_navigate_and_reuse_results(tmp_path):
+def test_folder_sizes_list_largest_first_navigate_and_reuse_results(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk, 'list_mounts', lambda: [])
     (tmp_path / "small").mkdir()
     (tmp_path / "small/file").write_bytes(os.urandom(10_000))
     (tmp_path / "large/inner").mkdir(parents=True)
@@ -416,11 +426,13 @@ def test_folder_sizes_list_largest_first_navigate_and_reuse_results(tmp_path):
     console = Console(width=60, file=io.StringIO(), record=True)
     console.print(view.render(60, 12))
     assert "large/" in console.export_text()
+    assert view.refresh() is False and view.read_at is None
     assert not view.on_key("q") and view.scan is None
     assert view.on_key("q")
 
 
 def test_folder_scan_stops_when_leaving_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk, 'list_mounts', lambda: [])
     tools = tmp_path / "bin"
     tools.mkdir()
     (tools / "du").write_text("#!/bin/sh\nexec sleep 30\n")
@@ -430,6 +442,8 @@ def test_folder_scan_stops_when_leaving_it(tmp_path, monkeypatch):
     view.open_scan(str(tmp_path))
     process = view.scan.process
     assert view.scan.running
+    view.render(60, 12)
+    assert view.refresh() is True and view.read_at is None
     view.on_key("KEY_ESCAPE")
     assert view.scan is None and process.wait(timeout=5) != 0
 
@@ -753,3 +767,104 @@ def test_local_repaint_omits_unchanged_rows_and_resets_on_resize(capsys):
     assert "\033[5;1H\033[2Knext" in delta
     painter.paint(first, 80, 5, 3)
     assert capsys.readouterr().out.endswith(first)
+
+
+def test_motion_marks_only_one_cell_and_finishes_without_restarting(monkeypatch):
+    import terminal_motion as motion
+    from rich.cells import cell_len
+    from rich.text import Text
+
+    now = 21.
+    monkeypatch.setattr(motion, 'time', SimpleNamespace(monotonic=lambda: now))
+    cue = ('home', 'idle')
+    term = Console(force_terminal=True, width=80, color_system='truecolor')
+    mark = motion.Indicator(term)
+    assert not mark.redraw(80, 2, cue)
+    assert not mark.redraw(7, 24, cue)
+    assert mark.redraw(80, 24, cue).startswith('\033[H')
+    for glyph in motion.BLOOM[1:] + ' ':
+        now = mark.due
+        raw = mark.tick(now)
+        assert raw.startswith('\033[H') and '\n' not in raw and '\033[2J' not in raw
+        assert Text.from_ansi(raw[3:]).plain == glyph and cell_len(glyph) == 1
+    assert mark.due is None and mark.redraw(80, 24, cue) == ''
+    cue = ('resources', 'busy')
+    assert mark.redraw(80, 24, cue)
+    now += 120  # No playback of missed frames after a suspended terminal.
+    mark.tick(now)
+    assert now < mark.due <= now + motion.STEP
+    cue = ('resources', 'ready')
+    assert '✓' in mark.redraw(80, 24, cue)
+    now += 1
+    assert mark.tick(now) == '\033[H ' and mark.due is None
+    cue = ('resources', 'busy')
+    mark.redraw(80, 24, cue)
+    cue = ('resources', 'idle')
+    assert mark.redraw(80, 24, cue) == '' and mark.due is None
+    cue = None
+    assert not mark.redraw(80, 24, cue) and not mark.tick(now + 1)
+
+
+def test_motion_ticks_never_invoke_render_refresh_or_key_handlers(monkeypatch):
+    from contextlib import nullcontext
+    import gpu_ui
+    import terminal_motion
+
+    now, renders, reads, keys = 0., [], [], []
+    clock = SimpleNamespace(monotonic=lambda: now)
+    monkeypatch.setattr(gpu_ui, 'time', clock)
+    monkeypatch.setattr(terminal_motion, 'time', clock)
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    monkeypatch.setattr(gpu_ui, 'console', Console(force_terminal=True, width=80, height=24))
+    monkeypatch.setattr(gpu_ui.sys.stdin, 'isatty', lambda: True)
+
+    def inkey(timeout, esc_delay):
+        nonlocal now
+        assert 0 < timeout <= .2 and now < 1
+        now += timeout
+        return SimpleNamespace(name='KEY_DOWN', is_sequence=True) if now >= .7 else ''
+
+    monkeypatch.setattr(gpu_ui, 'terminal_input', lambda: nullcontext(SimpleNamespace(inkey=inkey)))
+
+    def render(*size):
+        renders.append(size)
+        return '  heading\n  selection'
+
+    gpu_ui.run_screen(render, lambda key: keys.append(key) or True, lambda: reads.append(now),
+                      interval=2, partial=True, activity=lambda: ('home', 'idle'))
+    assert reads == [0.] and renders == [(80, 24)] and keys == ['KEY_DOWN']
+
+
+def test_motion_progress_clips_wide_text_and_reflows_only_on_resize(monkeypatch, tmp_path):
+    import terminal_motion as motion
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    now, renders = 0., []
+    monkeypatch.setattr(motion, 'time', SimpleNamespace(monotonic=lambda: now))
+
+    def render(width, height):
+        renders.append((width, height))
+        return 'Home\n\n▌ lab\n\n\nkeys\nfooter'
+
+    stream = io.StringIO()
+    term = Console(force_terminal=True, file=stream, width=36, height=7)
+    progress = motion.Progress(term, 'on', '实验室' * 20, '正在连接', 'Ctrl-C', backdrop=render,
+                               next_action='正在读取会话')
+    assert '▌ lab' in stream.getvalue() and 'keys' not in stream.getvalue()
+    stream.seek(0)
+    stream.truncate()
+    now = 1.2
+    progress(tmp_path)
+    assert '1s' in stream.getvalue() and '\n' not in stream.getvalue()
+    assert progress.line(now).cell_len < 36
+    term.width = 26
+    now += .2
+    progress(tmp_path, connected=True)
+    assert '正在读取会话' in stream.getvalue() and progress.line(now).cell_len < 26
+    assert renders == [(36, 7), (26, 7)]
+    assert '实验' in progress.line(now).plain and progress.line(now).plain.endswith('1s')
+    sink = io.StringIO()
+    pipe = Console(force_terminal=False, file=sink, width=40)
+    static = motion.Progress(pipe, 'on', 'lab', 'Connecting to', 'Ctrl-C')
+    now += 2
+    static(tmp_path)
+    assert sink.getvalue() == 'Connecting to lab…\n'

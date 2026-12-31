@@ -13,6 +13,12 @@ Open PiMux in your usual terminal. Your terminal app still controls tabs, fonts,
 
 PiMux highlights the last successful host at startup and waits for you to connect. Press `i` to review [SSH jumps, Tailscale and forwards](networking.md). Press `s` on the connected server or session list to check another tmux socket.
 
+## While connecting
+
+The selected row stays in place. **Connecting to** includes any jump hosts and SSH authentication. Check the fingerprint with your administrator before accepting a new key. Animation pauses while OpenSSH needs an answer. **Reading sessions on** means SSH is connected and PiMux is waiting for the remote session list. Press `Ctrl-C` to cancel the connection.
+
+The small mark by the title settles on its own. You can move, search or open a session immediately. Press `M` on Home or a server list to [change motion settings](troubleshooting.md#terminal-motion).
+
 ## Work on the Mac itself
 
 Choose **This Mac** on Home, or press `Tab` outside search. Press `b` in the local manager to return Home. Existing SSH connections stay open while you work locally. Network changes can still interrupt them. Use `d` on an individual server to disconnect or `q` on Home to close the picker.

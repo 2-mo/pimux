@@ -137,3 +137,29 @@ def test_preference_refresh_never_reads_terminal_input(monkeypatch):
     assert next(console.render(sample)).style.color.name == "#b7a1e8"
     main(["auto"])
     assert next(console.render(sample)).style.color.name == "default"
+
+
+def test_motion_modes_never_animate_pipes_or_dumb_terminals(monkeypatch, tmp_path, capsys):
+    import terminal_motion as motion
+    monkeypatch.setenv('PIMUX_LANGUAGE', 'en')
+    monkeypatch.delenv('PIMUX_MOTION', raising=False)
+    monkeypatch.setenv('PIMUX_MOTION_FILE', str(tmp_path / 'settings/motion'))
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    tty = ThemeConsole(force_terminal=True)
+    assert motion.preference() == 'auto' and motion.enabled(tty, 'auto')
+    monkeypatch.setenv('NO_COLOR', '')
+    assert not motion.enabled(tty, 'auto')
+    assert motion.enabled(tty, 'on')
+    assert not motion.enabled(ThemeConsole(force_terminal=False), 'on')
+    assert motion.main(['off']) == 0
+    assert motion.preference() == 'off' and not motion.enabled(tty, 'off')
+    monkeypatch.setenv('PIMUX_MOTION', 'on')
+    assert motion.main(['auto']) == 0
+    assert motion.preference() == 'on' and motion.path().read_text() == 'auto\n'
+    assert 'PIMUX_MOTION=on' in capsys.readouterr().out
+    monkeypatch.setenv('PIMUX_LANGUAGE', 'zh')
+    assert motion.main([]) == 0 and '终端动效：on' in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        motion.main(['invalid'])
+    monkeypatch.setenv('TERM', 'dumb')
+    assert not motion.enabled(ThemeConsole(force_terminal=True), 'on')

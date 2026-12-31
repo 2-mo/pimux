@@ -5,9 +5,9 @@
 <circle cx="74" cy="28" r="6" fill="#6bce92"/>
 <text x="508" y="33" fill="#bac2d1" font-size="17" font-family="monospace" text-anchor="middle">pimux</text>
 <g font-family="SFMono-Regular,Menlo,Consolas,monospace" font-size="16.4" fill="#e2e5ec" xml:space="preserve" style="font-variant-ligatures:none">
-<text x="38" y="82" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">PiMux</text>
-<text x="108" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">/</text>
-<text x="138" y="82" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">首页</text>
+<text x="48" y="82" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">PiMux</text>
+<text x="118" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">/</text>
+<text x="148" y="82" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">首页</text>
 <text x="818" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">L</text>
 <text x="838" y="82" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#b7a1e8" font-weight="bold">English</text>
 <text x="928" y="82" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f" font-weight="bold">?</text>

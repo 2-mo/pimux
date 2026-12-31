@@ -136,6 +136,7 @@ def dashboard_actions(view):
     if sys.platform == 'darwin':
         add('o', 'proxy', 'Local proxy settings', '本机代理设置', 'network')
     add('L', 'language', 'Language / 语言', 'Language / 语言', 'settings')
+    add('M', 'motion', 'Toggle terminal motion', '开关终端动效', 'settings')
     add('?', 'help', 'Keyboard shortcuts', '快捷键帮助', 'settings')
     return nodes
 
@@ -160,6 +161,7 @@ def help_lines():
             ('s', tr('Switch between the configured and native tmux socket', '切换当前配置与原生 tmux 套接字')),
             ('d', tr('Disconnect SSH and keep remote programs running', '断开 SSH，保留远端程序')),
             ('L', tr('Switch to 简体中文', '切换至 English')),
+            ('M', tr('Turn terminal motion on or off', '开启或关闭终端动效')),
             ('Tab', tr('Open local sessions. The Home picker keeps SSH connected.', '打开本机会话。首页保留已打开的 SSH 连接。')),
         ]),
         (tr('Sessions and panes', '会话与分屏'), [
@@ -450,7 +452,7 @@ def panel(view, width, height):
     view.max_scroll = max(0, len(wrapped) - view.page)
     view.scroll = min(view.scroll, view.max_scroll)
     count = f'{view.scroll + 1}–{min(len(wrapped), view.scroll + view.page)} / {len(wrapped)}' if view.max_scroll else ''
-    body = [pair(Text(title, style=TITLE_STYLE), Text(count, style=MUTED_STYLE), width), subtitle]
+    body = [pair(Text('  ' + title, style=TITLE_STYLE), Text(count, style=MUTED_STYLE), width), subtitle]
     return screen(Group(*body, *wrapped[view.scroll:view.scroll + view.page]), hints(pairs, width), width, height)
 
 
@@ -478,7 +480,7 @@ def render_dashboard(view, width, height):
     if view.in_sessions:
         tree = view.trees[hid]
         account = safe_text(tree['identity'][1]) if tree.get('identity') else ''
-        title = Text(' SSH  /  ', style=MUTED_STYLE).append(safe_text(view.links[hid].host['name']), style=TITLE_STYLE)
+        title = Text('  SSH  /  ', style=MUTED_STYLE).append(safe_text(view.links[hid].host['name']), style=TITLE_STYLE)
         if width >= 56:
             title.append('   ' + account + '  ·  ' + view.links[hid].tmux_socket, style=MUTED_STYLE)
         if view.in_panes:
@@ -491,7 +493,7 @@ def render_dashboard(view, width, height):
             heading.append('  …', style=MUTED_STYLE)
     else:
         hidden = view.section == 'hidden'
-        title = Text(' PiMux  /  ' + (tr('Hidden servers', '已隐藏的服务器') if hidden else
+        title = Text('  PiMux  /  ' + (tr('Hidden servers', '已隐藏的服务器') if hidden else
                                      tr('Remote servers', '远程服务器')), style=TITLE_STYLE)
         heading = Text(' ' + (tr('Hidden', '已隐藏') if hidden else tr('All servers', '全部服务器')), style=ACCENT)
     if view.editing:
@@ -559,7 +561,7 @@ def free_memory(caps):
 
 
 def overview(view, width, height):
-    title = Text(tr('Connected servers', '已连接服务器'), style=TITLE_STYLE)
+    title = Text('  ' + tr('Connected servers', '已连接服务器'), style=TITLE_STYLE)
     title.append('   ' + tr('Available memory · most free GPU memory per host', '可用内存 · 单卡最大空闲显存'), style=MUTED_STYLE)
     body = [fit(title, width), Text('')]
     view.page = max(1, height - 5)

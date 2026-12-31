@@ -43,6 +43,8 @@ curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o insta
 
 每屏只高亮一个目标。按 `Esc` 逐层返回，`b` 回首页切换机器，`G` 对比已连接机器的显存。按 `Tab` 打开本机会话时，首页会保留 SSH 连接。
 
+连接时，标题会提示当前正在建立 SSH 连接还是读取会话。首页按 `M` 可开关动效。运行 `pimux motion off` 后仍会显示文字进度。
+
 两端均可用 `pimux local` 或 `pimux hosts manage --home` 指定入口。用 `pimux home local`、`pimux home servers` 或 `pimux home auto` 设置首页。按 `L` 切换服务器页语言，或运行 `pimux language zh`、`pimux language en`。
 
 浏览列表只读取本地配置，连接使用系统 OpenSSH。远程工作区需要 Linux、Python 3.10+、tmux 3.2+ 和已核实的 SSH 主机密钥。远端辅助代码在内存中运行。离开会话后程序继续在服务器上运行，关闭共享会话则会结束所有客户端正在使用的程序。

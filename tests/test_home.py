@@ -376,3 +376,54 @@ def test_finishing_background_reads_does_not_repaint_an_unrelated_screen(tmp_pat
         assert not view.resource_jobs and not view.route_job
     finally:
         view.close()
+
+
+def test_motion_follows_the_visible_layer_and_can_be_disabled_in_place(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+    import terminal_motion as motion
+    import workspaces_ui
+    from workspace_view import dashboard_actions
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    monkeypatch.delenv('PIMUX_MOTION', raising=False)
+    monkeypatch.delenv('NO_COLOR', raising=False)
+    monkeypatch.setenv('PIMUX_MOTION_FILE', str(tmp_path / 'motion'))
+    monkeypatch.setattr(workspaces_ui, 'console', Console(force_terminal=True))
+    view = Dashboard([profile('lab', tmp_path / 'config')], [], home=True)
+    try:
+        hid, = view.links
+        assert view.activity() == ('home', 'idle')
+        assert any(node.key == 'M' for node in dashboard_actions(view))
+        keys(view, 'M')
+        assert motion.preference() == 'off' and view.activity() is None
+        keys(view, 'M', '/', 'M')
+        assert view.query == 'M' and motion.preference() == 'on'
+        assert view.activity() is None
+        keys(view, 'KEY_ESCAPE')
+        view.deliver_tree(hid, tree())
+        view.select_session(hid)
+        cue = view.activity()
+        keys(view, 'KEY_DOWN')
+        view.jobs[hid] = Future()
+        assert cue == view.activity() == (('sessions', hid), 'idle')
+        keys(view, 'KEY_RIGHT')
+        assert view.activity() == (('panes', hid), 'idle')
+        view.panel = 'resources'
+        view.resource_jobs[hid] = Future()
+        assert view.activity() == ('resources', 'busy')
+        view.panel = None
+        assert view.activity()[1] == 'idle'
+        view.panel = 'overview'
+        view.overview = [hid]
+        assert view.activity() == ('overview', 'busy')
+        view.resource_jobs.clear()
+        view.snapshots[hid] = (0, {})
+        assert view.activity() == ('overview', 'ready')
+        view.resource_errors[hid] = 'timeout'
+        assert view.activity() == ('overview', 'idle')
+        view.panel = None
+        view.jobs.clear()
+        monkeypatch.setenv('PIMUX_MOTION', 'off')
+        keys(view, 'M')
+        assert 'PIMUX_MOTION=off' in view.message and motion.path().read_text() == 'on\n'
+    finally:
+        view.close()

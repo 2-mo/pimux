@@ -51,6 +51,7 @@ ITEMS = [
     Entry("proxy", "network", "o", "Network proxy", "网络代理"),
     Entry("environment", "settings", "e", "Environment", "环境变量"),
     Entry("language", "settings", "l", "Language / 语言", "Language / 语言", place="menu"),
+    Entry("motion", "settings", "M", "Toggle terminal motion", "开关终端动效", place="home"),
     Entry("help", "settings", "/", "Help", "快捷键帮助"),
     Entry("reload", "settings", "r", "Reload", "重载配置", place="menu"),
     Entry("update", "settings", "u", "Update PiMux", "更新 PiMux"),
