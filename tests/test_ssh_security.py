@@ -148,3 +148,42 @@ def test_connection_restores_terminal_before_the_next_host_without_outer_cli(sel
     finally:
         termios.tcsetattr(slave,termios.TCSANOW,expected)
         os.close(master);os.close(slave)
+
+
+def test_motion_waits_for_askpass_and_keeps_typed_input_private(tmp_path, monkeypatch):
+    from theme import ThemeConsole
+    from terminal_motion import Progress
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    master, slave = os.openpty()
+    tty = os.ttyname(slave)
+    mode = termios.tcgetattr(slave)
+    helper = Path(hosts.__file__).with_name('ssh_askpass.py')
+    env = dict(os.environ, PIMUX_AUTH_TTY=tty, PIMUX_SSH_LOG_DIR=str(tmp_path), PIMUX_AUTH_SCREEN='1')
+    stream = io.StringIO()
+    term = ThemeConsole(file=stream, width=36, height=12, force_terminal=True, theme='dark')
+    status = Progress(term, 'on', 'lab', 'Connecting to', 'Ctrl-C', next_action='Reading sessions on')
+    process = subprocess.Popen([sys.executable, '-I', '-S', str(helper), 'Passphrase:'],
+                               env=env, stdout=subprocess.PIPE, start_new_session=True)
+    try:
+        assert select.select([master], [], [], 4)[0]
+        prompt = os.read(master, 4096)
+        assert b'Passphrase:' in prompt and prompt.startswith(b'\033[2;1H\033[J')
+        assert not termios.tcgetattr(slave)[3] & termios.ECHO
+        os.write(master, b'fictional')
+        before = stream.getvalue()
+        status.due = 0
+        status(tmp_path)
+        assert status.paused and stream.getvalue() == before
+        os.write(master, b'-test\r')
+        assert process.communicate(timeout=4)[0] == b'fictional-test\n'
+        assert process.returncode == 0 and termios.tcgetattr(slave) == mode
+        assert select.select([master], [], [], 2)[0]
+        assert b'fictional' not in os.read(master, 4096)
+        status(tmp_path, connected=True)
+        assert 'Reading sessions on' in stream.getvalue() and 'fictional' not in stream.getvalue()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(master)
+        os.close(slave)

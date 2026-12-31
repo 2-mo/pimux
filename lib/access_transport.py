@@ -84,6 +84,7 @@ def connection(host, tty=None, key_only=None, *, restore_terminal=True, workspac
         # Clear inherited policy inputs before setting this connection's values.
         env.pop('PIMUX_SSH_JUMP_CONFIG', None)
         env.pop('PIMUX_CONFIRM_NEW_HOST', None)
+        env.pop('PIMUX_AUTH_SCREEN', None)
         if jump_config: env['PIMUX_SSH_JUMP_CONFIG'] = jump_config
         argv = [str(wrapper), *hosts.ssh_command(selected, workspace=workspace)[1:]]
         if tty:

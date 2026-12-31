@@ -66,6 +66,21 @@ def wait_terminal(process, master, timeout=5, output=None):
     return process.wait(timeout=max(.01, deadline - time.monotonic()))
 
 
+def wait_server_exit(pid):
+    """kill-server can return before the old daemon releases its listener."""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        result = subprocess.run(["ps", "-p", pid, "-o", "stat="], text=True, capture_output=True)
+        state = result.stdout.strip()
+        if not state and result.returncode in (0, 1) and not result.stderr:
+            return
+        result.check_returncode()
+        if state.startswith("Z"):
+            return
+        time.sleep(.01)
+    pytest.fail(f"tmux server {pid} did not exit")
+
+
 def install(home, function="install_files"):
     return subprocess.run(
         ["bash", "-c", 'source "$1"; "$2" "$3" "$4"', "test",
@@ -171,7 +186,7 @@ def test_install_exposes_short_command_and_preserves_user_settings(tmp_path):
     assert os.access(home / '.local/bin/pimux', os.X_OK)
     config = home / '.config/pimux'
     assert (config / 'macos.py').read_bytes() == (SOURCE / 'lib/macos.py').read_bytes()
-    for module in ('theme.py', 'hosts.py', 'host_snapshot.py', 'session_index.py', 'ssh_route.py',
+    for module in ('theme.py', 'terminal_motion.py', 'hosts.py', 'host_snapshot.py', 'session_index.py', 'ssh_route.py',
                    'home_ui.py', 'saved_servers.py', 'server_editor.py', 'server_list.py', 'workspace_view.py',
                    'host_latency.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py',
                    'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
@@ -1151,11 +1166,7 @@ def test_language_menu_persists_and_syncs_only_pimux_across_servers(server):
         # A restarted server must use the saved language on the next connection.
         server_pid = tmux("-L", "parallel", "display-message", "-p", "#{pid}")
         tmux("-L", "parallel", "kill-server")
-        def server_stopped():
-            state = subprocess.run(["ps", "-p", server_pid, "-o", "stat="],
-                                   text=True, capture_output=True).stdout.strip()
-            return not state or state.startswith("Z")
-        wait_for(server_stopped)
+        wait_server_exit(server_pid)
         tmux("-L", "parallel", "-f", "/dev/null", "new-session", "-d", "-s", "fresh")
         tmux("-L", "parallel", "source-file", str(SOURCE / "config/tmux.conf"))
         third, third_tty = start("-n", "fresh")
@@ -2863,7 +2874,9 @@ def test_manager_cannot_close_reused_ids_on_restarted_server(server):
     old = tmux("display-message", "-p", "#{pid}")
     sid = tmux("display-message", "-p", "#{session_id}")
     tmux("kill-server")
+    wait_server_exit(old)
     tmux("-f", "/dev/null", "new-session", "-d", "-s", "replacement")
+    assert tmux("display-message", "-p", "#{pid}") != old
     assert tmux("display-message", "-p", "#{session_id}") == sid
     script = 'source "$1"; configure_runtime; load_manager; manager_close "$2" "$3" "" ""'
     rejected = subprocess.run(["bash", "-c", script, "test", str(SOURCE / "bin/pimux"), old, sid],
@@ -3026,3 +3039,64 @@ def test_doctor_clipboard_payload_matches_the_visible_sample(server):
     finally:
         os.close(master)
         os.close(slave)
+
+
+@pytest.mark.parametrize('mode,title', [('servers', 'PiMux  /  Home'), ('local', 'Session manager')])
+def test_motion_terminal_writes_only_the_marker_then_stops(server, preview_terminals, mode, title):
+    env, _ = server
+    Path(env['PIMUX_LANGUAGE_FILE']).write_text('en\n')
+    env.update(PIMUX_HOME_VIEW=mode, PIMUX_MOTION='on')
+    for name in ('SSH_TTY', 'SSH_CONNECTION'):
+        env.pop(name, None)
+    start, wait_for = preview_terminals
+    process, master, _, output = start([str(SOURCE / 'bin/pimux')], env)
+    wait_for(lambda: title.encode() in output and b'\033[H ' in output)
+    # First paint and the one-cell cues may share a write. No full paints
+    # or terminal queries are allowed after the original frame.
+    frames = bytes(output).rsplit(b'\033[H\033[2J', 1)[-1].split(b'\033[H')
+    assert title.encode() in frames[0] and len(frames) >= 3 and frames[-1] == b' '
+    assert all(len(frame) < 64 and b'\n' not in frame for frame in frames[1:])
+    assert not select.select([master], [], [], .25)[0]
+    os.write(master, b'q')
+    assert wait_terminal(process, master) == 0
+
+
+def test_motion_shortcut_stays_off_across_reopen_and_accepts_early_keys(server, preview_terminals):
+    env, _ = server
+    env.pop('PIMUX_MOTION', None)
+    env['PIMUX_HOME_VIEW'] = 'servers'
+    env['PIMUX_MOTION_FILE'] = str(Path.home() / 'motion')
+    for name in ('NO_COLOR', 'SSH_TTY', 'SSH_CONNECTION'):
+        env.pop(name, None)
+    command = [str(SOURCE / 'bin/pimux')]
+    start, wait_for = preview_terminals
+    process, master, _, output = start(command, env)
+    wait_for(lambda: 'PiMux  /  首页'.encode() in output)
+    output.clear()
+    os.write(master, b'M')
+    wait_for(lambda: '已关闭动效'.encode() in output)
+    assert Path(env['PIMUX_MOTION_FILE']).read_text() == 'off\n'
+    os.write(master, b'q')
+    assert wait_terminal(process, master) == 0
+    process, master, _, output = start(command, env)
+    wait_for(lambda: 'PiMux  /  首页'.encode() in output)
+    # A full 160x32 paint may span several PTY reads. Inspect all of them.
+    end = time.monotonic() + .65
+    while time.monotonic() < end:
+        if select.select([master], [], [], .05)[0]:
+            output.extend(os.read(master, 65536))
+    assert b'\033[H' not in output.split(b'\033[H\033[2J', 1)[1]
+    output.clear()
+    os.write(master, b'\t')
+    wait_for(lambda: '会话管理'.encode() in output)
+    output.clear()
+    os.write(master, b'M')
+    wait_for(lambda: '已开启动效'.encode() in output)
+    assert Path(env['PIMUX_MOTION_FILE']).read_text() == 'on\n'
+    output.clear()
+    os.write(master, b'b')
+    wait_for(lambda: 'PiMux  /  首页'.encode() in output and b'\033[H ' in output)
+    os.write(master, b'q')
+    assert wait_terminal(process, master) == 0
+    result = subprocess.run([*command, 'motion', 'auto'], env=env, capture_output=True, timeout=5, check=True)
+    assert b'\033' not in result.stdout and Path(env['PIMUX_MOTION_FILE']).read_text() == 'auto\n'

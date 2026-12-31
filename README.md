@@ -43,6 +43,8 @@ Open a new terminal or run `export PATH="$HOME/.local/bin:$PATH"`. See [installa
 
 Each screen has one selection. `Esc` goes back a level. Press `b` to switch machines at Home or `G` to compare connected GPUs. `Tab` opens local sessions while Home keeps the SSH connections open.
 
+The title shows when SSH is connecting or reading sessions. Press `M` at Home to toggle motion. `pimux motion off` keeps the status text and disables animation.
+
 Use `pimux local` or `pimux hosts manage --home` on either platform. Set your default with `pimux home local`, `pimux home servers` or `pimux home auto`. Change language with `pimux language zh` or `pimux language en`.
 
 Browsing server names stays local. Each connection uses system OpenSSH. A remote workspace needs Linux, Python 3.10+, tmux 3.2+ and a verified SSH host key. PiMux runs its helper in memory. Detaching keeps processes on the host. Closing a shared session ends its programs for all clients.

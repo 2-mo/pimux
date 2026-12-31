@@ -56,6 +56,18 @@ Press `g` and check the timestamp, then `r`. Run `nvidia-smi` on the target if y
 
 PiMux does not start configured SSH forwards. Confirm the remote service is listening, verify which process owns the local port and restore the [dedicated tunnel](networking.md#keep-tunnels-separate). Check the editor connection too. A saved shell proxy cannot reopen a tunnel.
 
+## Terminal motion
+
+A brief mark beside the title signals a change of view. During a resource read or a folder scan, it moves while the result is pending. Background session checks leave it still. If the terminal redraws slowly, press `M` at Home or choose a setting from the shell.
+
+| Command | Effect |
+| --- | --- |
+| `pimux motion off` | Keep status text and the selected row without animation. |
+| `pimux motion auto` | Use the default. Respect `NO_COLOR` and the terminal’s color setting. |
+| `pimux motion on` | Allow motion even with color disabled. |
+
+`pimux motion` shows the current preference. Reopen an existing view after a command-line change. The setting lives in `~/.config/pimux/motion`. For a single run, use `PIMUX_MOTION=off pimux`. This environment variable takes precedence over the saved preference and `M`. Redirected output and `TERM=dumb` stay static.
+
 ## Blank screen, clipboard or colors
 
 Use `pimux theme light`, `pimux theme dark` or `pimux theme auto` and reopen the view. Check `infocmp tmux-256color`. If a crashed application left mouse reporting active, use **Workspace → Reset mouse / screen modes** at a shell prompt. `pimux doctor --clipboard` sends a test string. Paste into a local editor to check OSC 52 support. The tmux buffer is still available with `Ctrl-a` then `]`.

@@ -33,6 +33,7 @@ pimux ports           # 端口、占用进程和工作目录；也可加端口�
 pimux env             # 默认环境变量，内含代理设置入口
 pimux proxy           # 直接打开代理设置面板
 pimux help            # 可搜索的帮助页
+pimux motion          # 查看动效偏好，可设为 auto、off 或 on
 pimux doctor          # 版本、颜色、剪贴板诊断
 pimux reload          # 热重载，不重启任务
 pimux update          # 按当前安装渠道更新

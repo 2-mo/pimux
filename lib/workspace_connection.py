@@ -65,12 +65,14 @@ class Workspace:
         self.identity = None
         self.peer_key = None
 
-    def open(self, tty=None):
+    def open(self, tty=None, *, progress=None):
         self.close()
         try:
             with terminal_state(tty):
-                self._connect(tty)
-                tree = self.refresh()
+                self._connect(tty, progress)
+                if progress:
+                    progress(self.root, connected=True)
+                tree = self.refresh(progress=progress)
                 node, user, uid = tree['identity']
                 if self.host['node_id'] not in (None, node):
                     raise ValueError('Machine ID differs from inventory')
@@ -85,11 +87,13 @@ class Workspace:
             self.close()
             raise
 
-    def _connect(self, tty):
+    def _connect(self, tty, progress):
         self.choice = access_identity.load(self.host)
         key = access_identity.identity(self.choice['key']) if self.choice else None
         argv, env, self.root = self.stack.enter_context(
             connection(self.host, tty, key, restore_terminal=False, workspace=True))
+        if progress:
+            env['PIMUX_AUTH_SCREEN'] = '1'
         self.socket = str(self.root / 'workspace.sock')
         end = time.monotonic() + (120 if tty else self.host['timeout'])
         # The pipe closes on parent exit, so even an abruptly closed dashboard
@@ -106,6 +110,8 @@ class Workspace:
                 raise ValueError('SSH connection failed')
             if time.monotonic() >= end:
                 raise TimeoutError('SSH connection timed out')
+            if progress:
+                progress(self.root)
             time.sleep(.025)
         self.key = verified_host_key(self.root)
         if self.peer_key is not None and self.peer_key != self.key:
@@ -138,7 +144,7 @@ class Workspace:
                 '-o', 'BatchMode=yes', '-o', 'EscapeChar=none', '-tt' if interactive else '-T',
                 '--', 'pimux-workspace', remote]
 
-    def _read(self, args, payload, cancel):
+    def _read(self, args, payload, cancel, progress=None):
         # Only the initial handshake is needed after the host has been bound.
         # Long-lived masters still log channel opens; keep their private log bounded.
         log = self.root / 'hop-0.log'
@@ -146,7 +152,8 @@ class Workspace:
             with log.open('wb'):
                 pass
         try:
-            code, out, err = asyncio.run(exchange(args, payload, self.host['timeout'] + 5, cancel=cancel))
+            options = {'progress': lambda: progress(self.root)} if progress else {}
+            code, out, err = asyncio.run(exchange(args, payload, self.host['timeout'] + 5, cancel=cancel, **options))
         except (TimeoutError, OSError) as error:
             raise ConnectionError('Remote request interrupted. Refresh before repeating an action.') from error
         if code:
@@ -166,7 +173,7 @@ class Workspace:
             raise ValueError('Remote machine or login changed')
         return data['capabilities']
 
-    def run(self, operation, *, instance=None, target=None, cancel=None, **values):
+    def run(self, operation, *, instance=None, target=None, cancel=None, progress=None, **values):
         request = dict(operation=operation, socket=self.tmux_socket, identity=self.identity,
                        instance=instance, target=target, **values)
         remote = shlex.join(['python3', '-I', '-S', '-B', '-c', REMOTE.read_text(), json.dumps(request)])
@@ -179,7 +186,7 @@ class Workspace:
             if code:
                 raise ConnectionError('Attachment ended with SSH/tmux status ' + str(code))
             return
-        return strict_json(self._read(args, b'', cancel))
+        return strict_json(self._read(args, b'', cancel, progress))
 
     def switch_socket(self):
         # Keep the saved identity bound to its original immutable inventory.
@@ -194,9 +201,9 @@ class Workspace:
             self.tmux_socket = old
             raise
 
-    def refresh(self, cancel=None):
+    def refresh(self, cancel=None, *, progress=None):
         try:
-            tree = read_tree(self.run('list', cancel=cancel))
+            tree = read_tree(self.run('list', cancel=cancel, progress=progress))
             if self.identity is not None and tree['identity'] != self.identity:
                 raise ValueError('Remote machine or login changed')
             return tree

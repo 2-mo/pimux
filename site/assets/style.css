@@ -98,6 +98,21 @@ h1 {font-size: clamp(50px, 6.3vw, 92px); letter-spacing: -.047em; word-spacing: 
 .chrome span {position: absolute; left: 50%; transform: translateX(-50%); font: 14px var(--mono)}
 .chrome small {margin-left: auto; font: 12px var(--mono); color: #a0a8bc}
 .demo picture img {width: 100%; aspect-ratio: 96 / 35}
+.demo .capture {position: relative; container-type: inline-size}
+/* A single reserved title cell, as in the terminal. There is no idle loop. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .demo.enhanced .cue::before {
+    content: ""; position: absolute; inset: 0 auto auto 0; pointer-events: none; color: #e5a35b;
+    font: bold 1.7cqw/2.6cqw var(--mono); animation: title-cue 510ms step-end;
+  }
+  @keyframes title-cue {
+    0% {content: "·"}
+    16.67%, 83.33% {content: "✧"}
+    33.33%, 66.67% {content: "✦"}
+    50% {content: "✶"}
+    100% {content: ""}
+  }
+}
 .demo figcaption {font-size: 14px; min-height: 27px; margin-top: 26px; color: #555b5b; text-wrap: balance}
 .switch:not(.enhanced) .stage + .stage {margin-top: 20px}
 h2 {font-size: clamp(34px, 3.5vw, 52px); letter-spacing: -.052em}
@@ -321,6 +336,7 @@ body:has(dialog[open]) {overflow: hidden}
   .preview {margin-top: 30px; padding-bottom: 37px}
   .demo figcaption {font-size: 13px; margin-top: 21px; padding: 0 6px}
   .demo picture img {aspect-ratio: 43 / 40}
+  .demo.enhanced .cue::before {font-size: 3.8cqw; line-height: 5.8cqw}
   .demo .tab {font-size: 13px; padding: 8px; min-height: 42px}
   .demo .tab .icon {display: none}
   .features h2, .copy h2 {font-size: 32px}

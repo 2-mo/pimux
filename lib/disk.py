@@ -247,6 +247,7 @@ class DiskView:
         self.read_at = None
         self.selected = 0
         self.scan = None
+        self.showing_progress = False
         self.scans = {}
         self.chosen = 0
         self.offset = 0
@@ -257,8 +258,11 @@ class DiskView:
         return [mount for mount in self.mounts if self.show_all or not mount.hidden]
 
     def refresh(self, force=False):
+        if self.scan:
+            # Paint the final snapshot once, then leave the cached view idle.
+            return self.scan.running or self.showing_progress
         if not force and self.read_at is not None and time.monotonic() - self.read_at < 5:
-            return
+            return False
         try:
             mounts = list_mounts()
             self.usage = read_usage([mount for mount in mounts if self.show_all or not mount.hidden])
@@ -318,6 +322,8 @@ class DiskView:
         if name in {"q", "KEY_ESCAPE"}:
             self.scan.cancel()
             self.scan = None
+            if self.read_at is None:
+                self.refresh()
             return False
         if name == "MOUSE_LEFT":
             index = self.offset + key.mouse_xy[1] - self.rows_top
@@ -406,14 +412,15 @@ class DiskView:
         return screen(Group(*body), key_hints(hints), width, height)
 
     def _render_scan(self, width, height):
+        self.showing_progress = self.scan.running
         children, total, errors, failure = self.scan.snapshot()
-        heading = text("PiMux · " + tr("Folder sizes", "目录占用") + "  ", TITLE_STYLE)
+        heading = text("  PiMux · " + tr("Folder sizes", "目录占用") + "  ", TITLE_STYLE)
         heading.append_text(text(self.scan.path, "#d8dce4"))
         heading.no_wrap, heading.overflow = True, "ellipsis"
-        elapsed = self.scan.elapsed if not self.scan.running else time.monotonic() - self.scan.started
+        elapsed = time.monotonic() - self.scan.started if self.showing_progress else self.scan.elapsed
         if failure:
             status = text(failure, "red")
-        elif self.scan.running:
+        elif self.showing_progress:
             status = text(tr(f"Scanning · {len(children)} done · {elapsed:.0f}s · Esc stops",
                              f"统计中 · 已完成 {len(children)} 项 · {elapsed:.0f} 秒 · Esc 停止"), "#e5a35b")
         else:
@@ -470,7 +477,17 @@ def main(argv=None):
             lines = len(view.scan.children) + 5 if view.scan else len(view.visible()) + 8
             console.print(view.render(console.width, lines))
             return 1 if view.error or (view.scan and view.scan.failure) else 0
-        return run_screen(view.render, view.on_key, view.refresh, interval=1)
+        from terminal_motion import enabled, preference
+        active = enabled(console, preference())
+
+        def activity():
+            if not active or not view.scan:
+                return None
+            if view.showing_progress:
+                return view.scan.path, 'busy'
+            return view.scan.path, 'idle' if view.scan.failure or view.scan.errors else 'ready'
+
+        return run_screen(view.render, view.on_key, view.refresh, interval=1, partial=True, activity=activity)
     finally:
         view.close()
 

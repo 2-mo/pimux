@@ -93,6 +93,7 @@ def test_page_links_assets_and_search_targets(website):
         assert all(row["url"].startswith(prefix) for row in entries)
         assert any("ProxyJump" in row["text"] for row in entries)
         assert any("pimux ls --json" in row["text"] for row in entries)
+        assert any("pimux motion off" in row["text"] for row in entries)
         links += [(prefix, row["url"]) for row in entries]
     for source, href in links:
         parsed = urlsplit(urljoin(ORIGIN + source, href))
@@ -115,6 +116,7 @@ def test_landing_installers_and_real_dashboard_previews(website):
     for language, prefix, readme in (("en", "", PROJECT / "README.md"),
                                     ("zh", "zh/", PROJECT / "docs/README.zh-CN.md")):
         home = (output / prefix / "index.html").read_text()
+        assert home.count('class="cue" aria-hidden="true"') == 5
         translated = (output / prefix / "docs/install/index.html").read_text()
         assert {"install", "mac", "linux", "memory", "sessions", "panes", "route", "servers"} <= set(pages[BASE + prefix].anchors)
         for text in (home, translated, readme.read_text()):

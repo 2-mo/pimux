@@ -202,10 +202,10 @@ def demo(t):
         panels.append(f'''<div class="stage" id="{key}"{default}><figure>
 <div class="terminal">
 <div class="chrome"><i></i><i></i><i></i><span>pimux</span><small>{t("Demo", "示例")}</small></div>
-<picture>
+<div class="capture"><picture>
 <source media="(max-width: 700px)" srcset="{files}small.svg">
 <img src="{files}wide.svg" width="960" height="350" alt="PiMux · {title} · gpu-lab" {loading}>
-</picture></div>
+</picture><span class="cue" aria-hidden="true"></span></div></div>
 <figcaption>{caption}</figcaption>
 </figure></div>''')
     return f'''<section class="demo switch" aria-label="{t("Product preview", "产品演示")}">

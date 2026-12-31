@@ -13,6 +13,8 @@ On Mac, run `pimux`. On Linux, press `b` in the local manager. Use `pimux hosts 
 | `a` | Add a server. Paste `user@host:port`, press `Enter` to review and press it again to save. |
 | `e` / `x` | Edit a disconnected manual entry / remove its local record after `y`. |
 | `h` / `H` | Hide a disconnected entry / show hidden entries. Use `h` there to restore a server. |
+| `M` | Toggle motion on Home and in server, session or pane lists. The preference is saved locally. |
+| `Ctrl-C` | Cancel a pending SSH connection. Once attached, the remote program handles this key. |
 
 ## Choose a server
 
@@ -55,6 +57,7 @@ Run `pimux local` on either system. Linux opens here by default.
 | Key | Action |
 | --- | --- |
 | `Tab` | Switch between the session list and tool menu. |
+| `M` | Toggle terminal motion. Home shares this preference. |
 | `/` | Find an individual pane by project, program, path or ID. |
 | `:` or `Ctrl-P` | Search actions. Also available in the local action menu. |
 | `d` / `Ctrl-D` | Preview a window / preview a result while searching. |

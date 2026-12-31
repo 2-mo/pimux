@@ -1,20 +1,22 @@
 # pimux-managed: server-first terminal workspace for remote Linux tmux.
 """Keep the picker local. Only an explicit action can open a connection."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import asyncio
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
 from threading import Event
 import time
 
-from rich.text import Text
-
 from gpu_ui import console, edit_line, run_screen, tr
 from host_latency import TIMING_TTL, probe
-from hosts import fetch_host, run_operation, safe_text
+from hosts import fetch_host, safe_text
 from server_list import Preferences, host_key, server_rows, session_rows
 import home_ui
+import terminal_motion as motion
 from ssh_discovery import discover, profile
 from workspace_connection import Workspace
 from workspace_view import SNAPSHOT_TTL, render_dashboard
@@ -48,6 +50,7 @@ class Dashboard:
         self.editor = None
         self.place, self.home_offset = None, 0
         self.preferences = Preferences()
+        self.motion = motion.preference()
         self.selected = self.preferences.initial(self.links)
         self.notes = notes
         self.reload_servers, self.reload_job = reload_servers, None
@@ -89,6 +92,27 @@ class Dashboard:
     @property
     def at_home(self):
         return self.section == 'home' and not self.in_sessions
+
+    def activity(self):
+        """Only the current layer and explicit foreground work get a cue."""
+        if self.editor or self.palette or self.prompt or self.editing or not motion.enabled(console, self.motion):
+            return None
+        hid = self.selected[0] if self.selected else None
+        if self.panel in ('resources', 'overview'):
+            visible = self.overview if self.panel == 'overview' else [hid]
+            if any(key in self.resource_jobs for key in visible):
+                return self.panel, 'busy'
+            ok = visible and all(key in self.snapshots and key not in self.resource_errors for key in visible)
+            return self.panel, 'ready' if ok else 'idle'
+        if self.panel == 'details':
+            if self.route_job:
+                return 'details', 'busy'
+            return 'details', 'ready' if self.route and not self.route_error else 'idle'
+        if self.panel:
+            return self.panel, 'idle'
+        scope = ('panes' if self.in_panes else 'sessions', hid) if self.in_sessions else self.section
+        busy = hid in self.manual_refresh or (not self.in_sessions and (self.reload_job or hid in self.requested))
+        return scope, 'busy' if busy else 'idle'
 
     def go_home(self, key=None):
         if self.selected:
@@ -742,6 +766,9 @@ class Dashboard:
             self.editing = True
             self.position(self.rows())
             return False
+        elif name == 'M':
+            self.motion, self.message = motion.toggle(console, self.motion, tr)
+            return False
         elif name == 'L':
             launcher = os.environ.get('PIMUX_LAUNCHER')
             if launcher:
@@ -865,9 +892,18 @@ class Dashboard:
             self.forget_tree(hid)
             return
         if action == 'inspect':
-            if tty:
-                console.print(Text(tr('Reading resources from ', '正在读取资源 ') + safe_text(link.host['name'])))
-            row = run_operation(fetch_host(link.host, tty=tty, resources_only=True))
+            try:
+                progress = None
+                if tty:
+                    progress = motion.Progress(console, self.motion, safe_text(link.host['name']),
+                                               tr('Reading resources from', '正在读取资源'),
+                                               tr('Ctrl-C cancels the request', '按 Ctrl-C 取消请求'),
+                                               backdrop=self.render)
+                row = asyncio.run(fetch_host(link.host, tty=tty, resources_only=True, progress=progress))
+            except KeyboardInterrupt:
+                self.panel = None
+                self.message = tr('Resource read cancelled.', '已取消读取资源。')
+                return
             if row['snapshot']:
                 self.snapshots[hid] = time.monotonic(), row['snapshot']['capabilities']
             else:
@@ -884,10 +920,12 @@ class Dashboard:
                 return
             if action == 'connect':
                 if tty:
-                    with console.screen():
-                        console.print(Text(tr('Connecting to ', '正在连接 ') + safe_text(link.host['name']) + '…', style='bold'))
-                        console.print(Text(tr('Ctrl-C cancels the connection', '按 Ctrl-C 取消连接'), style='dim'))
-                        tree = link.open(tty)
+                    progress = motion.Progress(console, self.motion, safe_text(link.host['name']),
+                                               tr('Connecting to', '正在连接'),
+                                               tr('Ctrl-C cancels the connection', '按 Ctrl-C 取消连接'),
+                                               backdrop=self.render,
+                                               next_action=tr('Reading sessions on', '正在读取会话'))
+                    tree = link.open(tty, progress=progress)
                 else:
                     tree = link.open()
                 self.snapshots.pop(hid, None)
@@ -913,6 +951,9 @@ class Dashboard:
                 self.select_session(hid)
                 self.message = tr('Session closed.', '已关闭会话。')
         except (OSError, ValueError, KeyboardInterrupt) as error:
+            if action == 'connect' and isinstance(error, KeyboardInterrupt):
+                self.message = tr('Connection cancelled.', '已取消连接。')
+                return
             # A lost reply can follow a successful mutation. Require a fresh
             # snapshot and selection. Never replay the request.
             self.message = safe_text(str(error)) or tr('Interrupted', '已中断')
@@ -935,6 +976,9 @@ class Dashboard:
 
 
 def manage(inventory, config_files=None, *, latency=False, home=False, inventory_path=None):
+    def terminate(signum, frame):
+        raise SystemExit(128 + signum)
+
     def load():
         from hosts import read_config
         return server_list(read_config(inventory_path) if inventory_path else inventory, config_files)
@@ -942,12 +986,21 @@ def manage(inventory, config_files=None, *, latency=False, home=False, inventory
     tty = os.ttyname(sys.stdin.fileno()) if sys.stdin.isatty() and sys.stdout.isatty() else None
     dashboard = Dashboard(*server_list(inventory, config_files), latency=bool(tty and latency),
                           reload_servers=load, home=home, inventory_path=inventory_path)
+    screen = ExitStack()
     try:
         while True:
+            # Retain the same screen across SSH handshakes and list updates.
+            # Let tmux and other foreground views own their own terminal.
+            if tty and not console.is_alt_screen:
+                for sig in (signal.SIGTERM, signal.SIGHUP):
+                    screen.callback(signal.signal, sig, signal.signal(sig, terminate))
+                screen.enter_context(console.screen())
             run_screen(dashboard.render, dashboard.on_key, dashboard.refresh, interval=.12,
-                       can_refresh=lambda: False, partial=True)
+                       can_refresh=lambda: False, partial=True, activity=dashboard.activity)
             if dashboard.pending is None:
                 return 0
+            if dashboard.pending[0] in ('local', 'proxy', 'attach'):
+                screen.close()
             if dashboard.pending[0] == 'local':
                 launcher = os.environ.get('PIMUX_LAUNCHER')
                 if not launcher or os.environ.get('PIMUX_RETURN_LOCAL') or os.environ.get('TMUX'):
@@ -957,9 +1010,13 @@ def manage(inventory, config_files=None, *, latency=False, home=False, inventory
                 # Suspend painting while local tmux owns the terminal. Existing
                 # authenticated masters remain private to this one picker.
                 result = subprocess.run([launcher, 'local'], env={**os.environ, 'PIMUX_RETURN_HOME': '1'})
+                dashboard.motion = motion.preference()
                 if result.returncode:
                     dashboard.message = tr('Could not open local sessions.', '无法打开本机会话。')
                 continue
             dashboard.execute(tty)
     finally:
-        dashboard.close()
+        try:
+            screen.close()
+        finally:
+            dashboard.close()

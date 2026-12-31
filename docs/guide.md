@@ -33,6 +33,7 @@ pimux ports           # Listeners, processes and directories; optionally add a p
 pimux env             # Environment defaults, including the proxy shortcut
 pimux proxy           # Open proxy settings directly
 pimux help            # Searchable help
+pimux motion          # Show motion settings. Choose auto, off or on.
 pimux doctor          # Version, tmux, color and clipboard diagnostics
 pimux reload          # Reload without restarting tasks
 pimux update          # Follow the current installation channel

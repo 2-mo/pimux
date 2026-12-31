@@ -1,4 +1,5 @@
 # pimux-managed: send a masked terminal response directly to system OpenSSH.
+import fcntl
 import os
 import select
 import stat
@@ -27,7 +28,8 @@ def main():
             advice = ('请先向管理员核对 SHA256 指纹。确认后输入 yes，取消输入 no。' if os.environ.get('PIMUX_LANGUAGE') == 'zh'
                       else 'Check this SHA256 fingerprint with the administrator. Type yes to trust or no to cancel.')
             prompt = advice + '\n' + prompt
-        os.write(fd, ('\n' + prompt + ' ').encode())
+        clear = '\033[2;1H\033[J' if os.environ.get('PIMUX_AUTH_SCREEN') == '1' else ''
+        os.write(fd, (clear + '\n' + prompt + ' ').encode())
         end = time.monotonic() + 90
         secret = bytearray()
         while time.monotonic() < end:
@@ -48,5 +50,11 @@ def main():
 
 
 if __name__ == '__main__':
-    try: main()
+    try:
+        # Pause this connection's progress writes before touching the TTY.
+        # The lock is released on exit, including cancellation by OpenSSH.
+        if os.environ.get('PIMUX_AUTH_SCREEN') == '1':
+            guard = os.open(os.environ['PIMUX_SSH_LOG_DIR'], os.O_RDONLY | os.O_DIRECTORY)
+            fcntl.flock(guard, fcntl.LOCK_EX)
+        main()
     except (OSError, ValueError, KeyError, TimeoutError): raise SystemExit(1) from None
