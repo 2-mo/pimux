@@ -388,17 +388,19 @@ def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
         assert b.switch_socket()['instance'] is None and b.tmux_socket == 'default'
         assert b.switch_socket()['sessions'] == second['sessions']
         assert b.tmux_socket == b.host['socket'] == 'pimux' and b.process is master
-        b.run('create', instance=second['instance'], name='实验 一')
-        experiment = next(s for s in b.refresh()['sessions'] if s['name'] == '实验 一')
+        session_id, layout = b.change('create', instance=second['instance'], name='实验 一')
+        experiment = next(s for s in layout['sessions'] if s['name'] == '实验 一')
+        assert experiment['id'] == session_id
         wid, pane, *_ = experiment['panes'][0]
         target = [experiment['id'], wid, pane]
-        created = b.run('split', instance=second['instance'], target=target, direction='horizontal', single=True)
-        panes = next(s for s in b.refresh()['sessions'] if s['id'] == experiment['id'])['panes']
+        created, layout = b.change('split', instance=second['instance'], target=target,
+                                   direction='horizontal', single=True)
+        panes = next(s for s in layout['sessions'] if s['id'] == experiment['id'])['panes']
         assert created != pane and {p[1] for p in panes} == {created, pane}
         assert all(p[0] == wid and p[6] == experiment['panes'][0][6] for p in panes)
         # A second client cannot replay a stale single-pane shortcut.
         with pytest.raises(ValueError, match='target changed'):
-            b.run('split', instance=second['instance'], target=target, direction='vertical', single=True)
+            b.change('split', instance=second['instance'], target=target, direction='vertical', single=True)
         assert next(s for s in b.refresh()['sessions'] if s['id'] == experiment['id'])['panes'] == panes
         assert a.refresh()['sessions'] == first['sessions']
         # A pane from a different session must not be accepted by tmux's target resolution.
@@ -412,7 +414,8 @@ def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
         beta_tmux('set-option', '-t', view, '@pimux_view', experiment['name'])
         beta_tmux('set-option', '-t', view, '@pimux_origin', experiment['id'])
         assert all(s['id'] != view for s in b.refresh()['sessions'])
-        b.run('close', instance=second['instance'], target=[experiment['id'], '', ''])
+        result, layout = b.change('close', instance=second['instance'], target=[experiment['id'], '', ''])
+        assert result is None and layout['sessions'] == second['sessions']
         assert beta_tmux('list-sessions', '-F', '#{session_name}') == 'shared'
         assert b.refresh()['sessions'] == second['sessions']
         with pytest.raises(ValueError):
@@ -439,9 +442,10 @@ def test_workspace_refuses_changed_node_and_recycled_session_ids(endpoints):
     workspace = Workspace({**host, 'socket': 'workspace-restart'})
     try:
         assert workspace.open()['instance'] is None
-        workspace.run('create', name='original')
-        old = workspace.refresh()
-        workspace.run('close', instance=old['instance'], target=['$0', '', ''])
+        sid, old = workspace.change('create', instance=None, name='original')
+        assert sid == '$0' and old['instance']
+        _, empty = workspace.change('close', instance=old['instance'], target=['$0', '', ''])
+        assert not empty['sessions']
         workspace.run('create', name='replacement')
         new = workspace.refresh()
         assert old['instance'] != new['instance'] and new['sessions'][0]['id'] == '$0'

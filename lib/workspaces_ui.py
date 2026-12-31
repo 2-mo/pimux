@@ -962,17 +962,25 @@ class Dashboard:
             operation = 'split' if action in {'horizontal', 'vertical'} else action
             if operation == 'attach':
                 self.end_search()
-            options = {'single': not self.in_panes} if operation == 'split' else {}
-            result = link.run(operation, instance=instance, target=[sid, wid, pane],
-                              name=self.value if action == 'create' else '', direction=action, **options)
-            if operation == 'attach':
+                link.run('attach', instance=instance, target=[sid, wid, pane])
                 # Detach returns to the last selection immediately. The next
                 # screen paint schedules a fresh read on the existing worker.
                 # Writes still recheck live identity and IDs in tmux.
                 self.due[hid] = 0
                 self.manual_refresh.add(hid)
                 return
-            tree = link.refresh()
+            options = {'single': not self.in_panes, 'direction': action} if operation == 'split' else {}
+            if operation == 'create':
+                options['name'] = self.value
+            if tty:
+                label = {'create': tr('Creating session on', '正在新建会话 ·'),
+                         'split': tr('Splitting pane on', '正在分屏 ·'),
+                         'close': tr('Closing session on', '正在关闭会话 ·')}[operation]
+                options['progress'] = motion.Progress(
+                    console, self.motion, safe_text(link.host['name']), label,
+                    tr('Waiting for the updated session list', '等待服务器返回新的会话列表'),
+                    backdrop=self.render, delay=.2, hint_rows=2 if operation == 'split' else 3)
+            result, tree = link.change(operation, instance=instance, target=[sid, wid, pane], **options)
             self.deliver_tree(hid, tree)
             if operation == 'split' and tree['instance'] == instance:
                 created = (hid, sid, wid, result)

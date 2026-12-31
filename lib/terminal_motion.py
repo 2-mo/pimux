@@ -131,23 +131,29 @@ class Indicator:
 
 class Progress:
     """Keep the selected row visible while SSH owns the foreground."""
-    def __init__(self, console, mode, host, action, hint, *, backdrop=None, next_action=None):
+    def __init__(self, console, mode, host, action, hint, *, backdrop=None, next_action=None,
+                 delay=0, hint_rows=2):
         self.console, self.host = console, host
         self.backdrop, self.hint = backdrop, hint
         self.action, self.next_action = action, next_action
         self.moving = enabled(console, mode)
         self.start = time.monotonic()
-        self.due = self.start + STEP
+        self.due = self.start + (delay or STEP)
         self.paused = False
+        self.waiting = bool(delay)
+        self.hint_rows = hint_rows
+        if self.waiting:
+            self.size = console.size
+            return
         self.layout(console.size)
         self.paint(encode(console, self.line(0)), full=True)
 
-    def layout(self, size):
+    def layout(self, size, *, capture=True):
         # Capture once, including when the key came from the action palette.
         # Replace the title and shortcuts. No stale actions while connecting.
         self.size = size
         self.body = ''
-        if self.backdrop and size.height >= 5:
+        if capture and self.backdrop and size.height >= 5:
             with self.console.capture() as content:
                 self.console.print(self.backdrop(*size), width=size.width, end='')
             self.body = '\n'.join(content.get().split('\n')[1:size.height - 2])
@@ -155,13 +161,17 @@ class Progress:
         tip.truncate(max(1, size.width - 1))
         self.footer = encode(self.console, tip)
 
-    def paint(self, line, *, full=False):
+    def paint(self, line, *, full=False, replace_hints=False):
         if not self.console.is_terminal or self.console.is_dumb_terminal:
             self.console.print(self.line(0))
             return
         output = '\033[H\033[2J' + line if full else '\0337\033[H\033[2K' + line + '\0338'
         if full and self.size.height >= 2:
             output += '\n' + self.body + f'\033[{self.size.height};1H' + self.footer + '\033[2;1H'
+        elif replace_hints and self.size.height > self.hint_rows:
+            # Confirmations take one extra row. Keep the selection in place.
+            row = self.size.height - self.hint_rows + 1
+            output += f'\0337\033[{row};1H\033[J' + self.footer + '\0338'
         self.console.file.write(output)
         self.console.file.flush()
 
@@ -189,27 +199,28 @@ class Progress:
     def __call__(self, root, *, connected=False):
         now = time.monotonic()
         changed = bool(connected and self.next_action)
-        if not changed and (not self.moving or self.paused or now < self.due):
+        if not changed and (self.paused or now < self.due or (not self.moving and not self.waiting)):
             return
         self.due = now + STEP
+        first, self.waiting = self.waiting, False
         restore = changed and self.paused
         if changed:
             self.action, self.next_action = self.next_action, None
             self.paused = False
         size = self.console.size
-        if size != self.size:
-            self.layout(size)
-            restore = True
+        if size != self.size or first:
+            restore = restore or size != self.size
+            self.layout(size, capture=restore)
         if size.height < 2 and not (changed or restore):
             return
-        line = encode(self.console, self.line(now - self.start if self.moving else 0, first=changed))
+        line = encode(self.console, self.line(now - self.start if self.moving else 0, first=changed or first))
         # askpass owns this connection's private directory lock while a
         # fingerprint, password or passphrase is on screen. Never wait for it.
         try:
             fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                self.paint(line, full=restore)
+                self.paint(line, full=restore, replace_hints=first)
             finally:
                 os.close(fd)
         except BlockingIOError:
