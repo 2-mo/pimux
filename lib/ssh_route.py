@@ -53,11 +53,16 @@ def settings(config, alias, user=None, port=None, cancel=None):
 
 
 def ssh_path(host, cancel=None):
-    if 'ssh_config' not in host:
+    if 'ssh_config' not in host and 'jump' not in host:
         return [dict(alias=host['host_id'], user=host['user'], hostname=host['address'],
                      port=host['port'])], dict.fromkeys(FORWARDS, 0)
     with TemporaryDirectory(prefix='pimux-route-', dir='/tmp') as directory:
-        config, _ = inspected_configuration(host['ssh_config'], directory)
+        if 'jump' in host:
+            from saved_servers import materialize
+            host, _ = materialize(host, directory)
+            config = host['ssh_config']
+        else:
+            config, _ = inspected_configuration(host['ssh_config'], directory)
         target, pending, forwards = settings(config, host['alias'], cancel=cancel)
         route = [target]
         seen = {(host['alias'], None, None)}

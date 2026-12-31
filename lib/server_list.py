@@ -39,26 +39,36 @@ class Preferences:
         state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'pimux'
         self.last = state / 'last-remote-host'
         self.pins = state / 'pinned-remote-hosts'
+        self.hidden_path = state / 'hidden-remote-hosts'
         self.pinned = read_ids(self.pins)
+        self.hidden = read_ids(self.hidden_path)
+        self.recent = next(iter(read_ids(self.last)), None)
 
     def initial(self, links):
-        last = read_ids(self.last)
-        if last and last[0] in links:
-            return host_key(last[0])
+        if self.recent in links and self.recent not in self.hidden:
+            return host_key(self.recent)
         return None
 
-    def toggle(self, hid):
-        self.pins.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd = os.open(self.pins.with_suffix('.lock'), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    def remember(self, hid):
+        save_ids(self.last, [hid])
+        self.recent = hid
+
+    def toggle(self, hid, *, hidden=False):
+        path = self.hidden_path if hidden else self.pins
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(path.with_suffix('.lock'), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            pins = read_ids(self.pins)
-            if hid in pins:
-                pins.remove(hid)
+            values = read_ids(path)
+            if hid in values:
+                values.remove(hid)
             else:
-                pins.insert(0, hid)
-            save_ids(self.pins, pins)
-            self.pinned = pins
+                values.insert(0, hid)
+            save_ids(path, values)
+            if hidden:
+                self.hidden = values
+            else:
+                self.pinned = values
 
 
 @dataclass(frozen=True)
@@ -96,28 +106,31 @@ def pane_summary(pane):
     return '  ·  '.join(safe_text(part) for part in parts)
 
 
-def session_rows(hid, tree, expanded, query):
+def session_rows(hid, tree, pane_session, query):
+    """Show one level at a time. A search may reach panes across sessions."""
     terms = query.casefold().split()
     rows = []
     for session in tree['sessions']:
         sid, name, panes = session['id'], session['name'], session['panes']
-        title = safe_text(name) + '  ' + sid
-        root = (hid, sid, '', '')
-        head = (name + ' ' + sid).casefold()
-        needs = [word for word in terms if word not in head]
-        opened = (hid, sid) in expanded
-        if not needs:
+        if pane_session and sid != pane_session:
+            continue
+        needs = []
+        if terms:
+            head = (name + ' ' + sid).casefold()
+            needs = [word for word in terms if word not in head]
+        if not pane_session and not needs:
             active = next((pane for pane in panes if len(pane) > 8 and pane[8]), panes[0] if panes else [])
-            rows.append(Row(root, ('▾ ' if opened else '▸ ') + title, pane_summary(active)))
-            if not opened:
-                continue
+            count = len(panes)
+            suffix = '  ·  ' + str(count) + tr(' panes', ' 个分屏') if count > 1 else ''
+            rows.append(Row((hid, sid, '', ''), '▸ ' + safe_text(name) + suffix, pane_summary(active)))
+            continue
         for entry in panes:
             wid, pane, wi, pi = entry[:4]
             if needs:
                 searchable = f'{wi}.{pi} ' + ' '.join(map(str, entry[:7])).casefold()
                 if not all(word in searchable for word in needs):
                     continue
-            prefix = title + '  ' if needs else '    '
-            location = tr('Window', '窗口') + f' {wi} · ' + tr('Pane', '分屏') + f' {pi}  {pane}'
+            prefix = safe_text(name) + '  /  ' if not pane_session else ''
+            location = tr('Window', '窗口') + f' {wi} · ' + tr('Pane', '分屏') + f' {pi}'
             rows.append(Row((hid, sid, wid, pane), prefix + location, pane_summary(entry)))
     return rows

@@ -4,7 +4,7 @@
 
 [中文官网](https://2-mo.github.io/pimux/zh/) · [快速上手](quickstart.zh-CN.md) · [快捷键](shortcuts.zh-CN.md) · [English](../README.md)
 
-![PiMux 服务器列表与实验会话，当前选中日志分屏](screenshots/servers-zh.svg)
+![PiMux 首页，可选本机会话、两台常用服务器，也能直接添加服务器](screenshots/servers-zh.svg)
 
 ## 安装
 
@@ -14,7 +14,7 @@
 
 已用 Homebrew 安装 `pimux-preview` 时，直接运行 `brew update && brew upgrade 2-mo/pimux/pimux-preview` 更新。如果仍然打开旧版，用 `type -a pimux` 查看命令顺序。
 
-建议使用 Apple 芯片、macOS 15 或更高版本，先安装 Git 和 [Homebrew](https://brew.sh/)。在交互终端里安装完成后，会直接打开服务器列表。
+建议使用 Apple 芯片、macOS 15 或更高版本，先安装 Git 和 [Homebrew](https://brew.sh/)。在交互终端安装完成后，会直接打开首页。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install-macos.sh -o install-pimux.sh &&
@@ -36,12 +36,14 @@ curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o insta
 
 | 在 Mac 上 | 在 Linux 服务器上 |
 | --- | --- |
-| 运行 `pimux`，按 `/` 搜已有的 SSH 别名。 | 运行 `pimux` 浏览，或用 `pimux -n vision` 开始一个项目。 |
-| `Enter` 连接，再按 `/` 搜会话、目录或程序。 | 按 `/` 查找分屏，`d` 预览，`Enter` 进入。 |
-| `g` 查看当前机器资源，`G` 对比已连接的服务器。 | 先按 `Ctrl-a` 并松开，再按 `g` 查看本机 GPU。 |
+| 运行 `pimux`，选本机、常用服务器或**全部服务器**。 | 运行 `pimux` 浏览，或用 `pimux -n vision` 开始一个项目。 |
+| 按 `p` 收藏 SSH 别名，或按 `a` [手动添加服务器](hosts.zh-CN.md)。 | 按 `/` 查找分屏，`d` 预览，`Enter` 进入。 |
+| 按 `Enter` 连接，`/` 搜索，`→` 查看分屏，`g` 看资源。 | 先按 `Ctrl-a` 并松开，再按 `g` 查看本机 GPU。 |
 | `Enter` 进入。离开时用远端的 tmux 快捷键，通常是 `Ctrl-b` 后按 `d`。 | `Ctrl-a` 后按 `d` 离开，运行 `pimux -n vision` 回到原会话。 |
 
-两端均可用 `pimux local` 或 `pimux hosts manage` 指定入口。用 `pimux home local`、`pimux home servers` 或 `pimux home auto` 设置首页。按 `L` 切换服务器页语言，或运行 `pimux language zh`、`pimux language en`。
+每屏只高亮一个目标。按 `Esc` 逐层返回，`b` 回首页切换机器，`G` 对比已连接机器的显存。按 `Tab` 打开本机会话时，首页会保留 SSH 连接。
+
+两端均可用 `pimux local` 或 `pimux hosts manage --home` 指定入口。用 `pimux home local`、`pimux home servers` 或 `pimux home auto` 设置首页。按 `L` 切换服务器页语言，或运行 `pimux language zh`、`pimux language en`。
 
 浏览列表只读取本地配置，连接使用系统 OpenSSH。远程工作区需要 Linux、Python 3.10+、tmux 3.2+ 和已核实的 SSH 主机密钥。远端辅助代码在内存中运行。离开会话后程序继续在服务器上运行，关闭共享会话则会结束所有客户端正在使用的程序。
 

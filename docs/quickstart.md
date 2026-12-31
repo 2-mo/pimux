@@ -6,14 +6,17 @@ Try this in a fresh terminal. You will leave a harmless clock running, detach an
 
 ## Start on a Mac
 
-1. Run `pimux`. The list comes from your SSH configuration and any saved PiMux hosts. Press `L` for the other language or `Tab` to work locally.
-2. Press `/` and type an SSH alias. `Enter` connects to that host, after the usual SSH checks. To see how a host is reached before connecting, select it with the arrows and press `i`.
-3. After connection, press `n`, type `first-run` and press `Enter`. Press `Enter` again to attach. If your existing sessions are missing, return to the server row with `←` and press `s` to check the native tmux socket.
-4. For the next step, use the shell inside that session. The remote machine needs Python and tmux. It does not need a PiMux installation.
+Run `pimux`. Home opens with one row highlighted. Press `L` for Chinese or English. The arrows move the highlight. `Enter` opens the selected item.
 
-Forgot a shortcut? Press `:` or `Ctrl-P` on a host or session to search actions. Try `gpu` or `Tailscale`.
+| Where you want to work | What to do |
+| --- | --- |
+| This Mac | Press `Tab`. With no local sessions, press `Enter`, type a name and confirm. |
+| An existing SSH alias | Open **All servers**, choose the alias and press `p` to pin it. `Enter` connects. |
+| A new server | Press `a`, enter `user@host:port`, review and save with `Enter`. Select the saved server to connect. [Check the first fingerprint and optional jump host](hosts.md#add-your-first-server). |
 
-No aliases yet? Follow [Add your first server](hosts.md#add-your-first-server). For a local trial on your Mac, use `pimux local`, press `n` and choose a session name.
+Once connected, check the **SSH** header and server name. Press `n`, enter `first-run` and press `Enter` to create the session. Press `Enter` again to attach. To find an existing session, try `/` or press `s` to check the other tmux socket. The Linux server needs Python and tmux. PiMux itself can stay on your Mac.
+
+The session list shows one server at a time. `→` opens just the selected session’s panes, `Esc` goes back one level and `b` returns Home. Press `:` or `Ctrl-P` to find actions such as `gpu` or `Tailscale`.
 
 ## Start on Linux
 

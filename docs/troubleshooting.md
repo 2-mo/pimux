@@ -20,6 +20,8 @@ Use `pimux home auto` to restore platform defaults. Try `pimux hosts manage` for
 
 ## No aliases or duplicate names
 
+Press `a` on Home to [add an address](hosts.md#add-your-first-server) without editing an SSH file. Press `H` to check for hidden entries, or `r` to refresh the local list. A server marked **SSH config** is a candidate. A **Connected** row has an open SSH connection. Check the destination and username with `i` before choosing between similar names.
+
 ```sh
 pimux hosts discover
 pimux hosts --ssh-config "$HOME/.ssh/config" manage

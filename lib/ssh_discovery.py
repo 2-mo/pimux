@@ -216,7 +216,7 @@ def resolve_alias(alias, config_files=None):
     return profile(alias, rows[0]['ssh_config'])
 
 
-def inspected_configuration(config, destination=None, selected_identity=False):
+def inspected_configuration(config, destination=None, selected_identity=False, *, require_alias=None):
     """Freeze the inspected Include closure; never let SSH re-open mutable inputs.
 
     OpenSSH still evaluates Host/Match and connection attributes. For an explicit
@@ -227,6 +227,8 @@ def inspected_configuration(config, destination=None, selected_identity=False):
     found = discover(config_files=[config], capture=True)
     if not found['connection_allowed']:
         raise ValueError('SSH configuration is incomplete or contains local execution directives')
+    if require_alias and not any(row['alias'] == require_alias for row in found['candidates']):
+        raise ValueError('Jump alias no longer exists. Check the saved route.')
     files = found['_files']
     digest = hashlib.sha256(json.dumps(files, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
     if destination is None: return digest

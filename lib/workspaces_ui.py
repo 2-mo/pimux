@@ -13,7 +13,8 @@ from rich.text import Text
 from gpu_ui import console, edit_line, run_screen, tr
 from host_latency import TIMING_TTL, probe
 from hosts import fetch_host, run_operation, safe_text
-from server_list import Preferences, host_key, save_ids, server_rows, session_rows
+from server_list import Preferences, host_key, server_rows, session_rows
+import home_ui
 from ssh_discovery import discover, profile
 from workspace_connection import Workspace
 from workspace_view import SNAPSHOT_TTL, render_dashboard
@@ -33,11 +34,19 @@ def server_list(inventory, config_files):
 
 
 class Dashboard:
-    def __init__(self, hosts, notes, *, latency=False, reload_servers=None):
+    def __init__(self, hosts, notes, *, latency=False, reload_servers=None, home=False, inventory_path=None):
         self.links = {host['host_id']: Workspace(host) for host in hosts}
         self.trees, self.errors, self.last_session = {}, {}, {}
+        self.pane_focus = {}
+        self.session_cache = None
         self.interrupted = {}
-        self.expanded = set()
+        self.empty_host = None
+        self.return_home = home
+        self.section = 'home' if home else 'servers'
+        self.inventory_path = inventory_path
+        self.saved_here = None
+        self.editor = None
+        self.place, self.home_offset = None, 0
         self.preferences = Preferences()
         self.selected = self.preferences.initial(self.links)
         self.notes = notes
@@ -64,11 +73,65 @@ class Dashboard:
         self.page, self.hits = 1, []
         self.pending = self.prompt = None
         self.message, self.value, self.cursor = '', '', 0
-        self.position(self.rows())
+        if home:
+            home_ui.focus(self, self.selected[0] if self.selected else None)
+        else:
+            self.position(self.rows())
 
     @property
     def in_sessions(self):
-        return bool(self.selected and self.selected[1])
+        return bool(self.selected and (self.selected[1] or self.selected[0] == self.empty_host))
+
+    @property
+    def in_panes(self):
+        return bool(self.in_sessions and self.selected[3] and not self.editing)
+
+    @property
+    def at_home(self):
+        return self.section == 'home' and not self.in_sessions
+
+    def go_home(self, key=None):
+        if self.selected:
+            self.select_server(self.selected[0])
+        self.end_search()
+        self.section, self.return_home = 'home', True
+        home_ui.focus(self, key)
+
+    def browse(self, section='servers'):
+        self.end_search()
+        self.section, self.host_offset = section, 0
+        if not self.hosts():
+            self.selected = None
+        self.position(self.hosts())
+
+    def panes(self):
+        hid, sid = self.selected[:2]
+        session = next(s for s in self.trees[hid]['sessions'] if s['id'] == sid)
+        panes = session['panes']
+        if panes:
+            previous = self.pane_focus.get(hid, {}).get(sid)
+            current = next((p for p in panes if len(p) > 8 and p[8]), panes[0])
+            if previous:
+                current = next((p for p in panes if p[:2] == previous), current)
+            self.end_search()
+            self.session_offset = 0
+            self.selected = (hid, sid, *current[:2])
+
+    def back(self):
+        if self.in_panes:
+            hid, sid, wid, pane = self.selected
+            self.pane_focus.setdefault(hid, {})[sid] = [wid, pane]
+            self.selected = (hid, sid, '', '')
+            self.session_offset = 0
+        elif self.in_sessions:
+            self.select_server(self.selected[0])
+        elif self.section == 'hidden' and not self.return_home:
+            self.browse()
+        elif self.return_home and not self.at_home:
+            self.go_home(self.selected[0] if self.selected else self.place)
+        else:
+            return True
+        return False
 
     def close(self):
         self.probe_cancel.set()
@@ -97,14 +160,22 @@ class Dashboard:
         previous = self.trees.get(hid)
         changed = previous and previous['instance'] != tree['instance']
         if changed:
-            self.expanded = {key for key in self.expanded if key[0] != hid}
             self.last_session.pop(hid, None)
-        self.trees[hid] = tree
+            self.pane_focus.pop(hid, None)
+        updated = previous != tree
+        if updated:
+            self.trees[hid] = tree
+            if hid in self.pane_focus:
+                remaining = {s['id'] for s in tree['sessions']}
+                for sid in self.pane_focus[hid].keys() - remaining:
+                    del self.pane_focus[hid][sid]
+        if self.empty_host == hid and tree['sessions'] and not changed:
+            self.select_session(hid)
         self.due[hid] = time.monotonic() + 5
         if self.selected and self.selected[0] == hid and (changed or not self.valid(self.selected)):
             self.select_server(hid, remember=False)
             self.message = tr('The target changed. Select a session again.', '目标已变更，请重新选择会话。')
-        return previous != tree
+        return updated
 
     def valid(self, key):
         hid, sid, wid, pane = key
@@ -117,6 +188,7 @@ class Dashboard:
 
     def forget_tree(self, hid, error=None, *, focus=None):
         self.cancel_reads(hid)
+        self.session_cache = None
         if error and hid in self.trees:
             tree = self.trees[hid]
             focus = focus or self.selected
@@ -127,9 +199,8 @@ class Dashboard:
         elif not error:
             self.interrupted.pop(hid, None)
         self.links[hid].close()
-        for table in (self.trees, self.last_session, self.snapshots, self.errors, self.resource_errors):
+        for table in (self.trees, self.last_session, self.pane_focus, self.snapshots, self.errors, self.resource_errors):
             table.pop(hid, None)
-        self.expanded = {key for key in self.expanded if key[0] != hid}
         if error:
             self.errors[hid] = str(error)
         if self.selected and self.selected[0] == hid:
@@ -149,6 +220,17 @@ class Dashboard:
             self.last_session[hid] = focus
             self.message = tr('Reconnected · check selection before attaching.', '已重新连接，请核对选中项后再进入。')
         self.select_session(hid)
+
+    def discard_latency(self, hid):
+        """An edited or removed endpoint cannot inherit a queued TCP sample."""
+        if self.probe_job and self.probe_job[0] == hid:
+            self.probe_cancel.set()
+            self.probe_job, self.probe_cancel = None, Event()
+        if hid in self.requested:
+            self.requested.remove(hid)
+        if hid in self.visible_hosts:
+            self.visible_hosts.remove(hid)
+        self.latencies.pop(hid, None)
 
     def refresh_latency(self, now):
         wall = time.time()
@@ -172,7 +254,7 @@ class Dashboard:
                 changed = True
         if now >= self.probe_due and not self.prompt:
             for hid in self.requested or (self.visible_hosts if self.latency else []):
-                if hid in self.requested or hid not in self.latencies:
+                if hid in self.links and (hid in self.requested or hid not in self.latencies):
                     self.probe_job = hid, self.workers.submit(probe, self.links[hid].host, self.probe_cancel)
                     self.probe_due = now + 2
                     return True
@@ -182,7 +264,7 @@ class Dashboard:
         if not self.reload_job or not self.reload_job.done():
             return False
         # Avoid changing the row under an open dialog, search or action.
-        if self.panel or self.prompt or self.palette or self.search_origin is not None:
+        if self.panel or self.prompt or self.palette or self.editor or self.search_origin is not None:
             return False
         job, self.reload_job = self.reload_job, None
         try:
@@ -192,7 +274,18 @@ class Dashboard:
             return True
         # Keep every authenticated master, even if its alias disappeared from
         # disk. Never replace a verified transport or silently change accounts.
-        links = {host['host_id']: self.links.get(host['host_id']) or Workspace(host) for host in hosts}
+        links = {}
+        for host in hosts:
+            hid = host['host_id']
+            old = self.links.get(hid)
+            if old and (hid in self.trees or old.host == host):
+                links[hid] = old
+            else:
+                if old:
+                    old.close()
+                    self.errors.pop(hid, None)
+                    self.interrupted.pop(hid, None)
+                links[hid] = Workspace(host)
         for hid in self.trees:
             links.setdefault(hid, self.links[hid])
         for hid in self.links.keys() - links.keys():
@@ -209,9 +302,13 @@ class Dashboard:
         for table in (self.snapshots, self.resource_errors):
             for hid in table.keys() - self.trees.keys():
                 del table[hid]
-        if not self.selected or self.selected[0] not in links:
-            self.selected = None
-            self.position(self.hosts())
+        if self.at_home:
+            home_ui.focus(self, self.place)
+        elif not self.in_sessions:
+            rows = self.hosts()
+            if not rows:
+                self.selected = None
+            self.position(rows)
         if not self.in_sessions:
             self.message = tr('SSH aliases reloaded', '已重新读取 SSH 别名') + f'  ·  {len(links)} ' + tr('servers', '台服务器')
         return True
@@ -234,7 +331,7 @@ class Dashboard:
                 self.route = job.result()
             except (ValueError, OSError) as error:
                 self.route_error = str(error)
-            changed = True
+            changed = changed or self.panel == 'details'
         for hid, future in list(self.resource_jobs.items()):
             if future.done():
                 del self.resource_jobs[hid]
@@ -243,7 +340,10 @@ class Dashboard:
                     self.snapshots[hid] = time.monotonic(), future.result()
                 except (OSError, ValueError) as error:
                     self.resource_errors[hid] = str(error)
-                changed = True
+                # A late reply still populates the cache. It should not
+                # repaint a session list the user has already returned to.
+                if self.panel == 'overview' or (self.panel == 'resources' and self.selected[0] == hid):
+                    changed = True
         for hid, future in list(self.jobs.items()):
             if future.done():
                 del self.jobs[hid]
@@ -269,10 +369,20 @@ class Dashboard:
         return changed
 
     def hosts(self):
-        return server_rows(self.links, self.preferences.pinned, '' if self.in_sessions else self.query)
+        links = home_ui.visible(self, hidden=self.section == 'hidden')
+        return server_rows(links, self.preferences.pinned, '' if self.in_sessions else self.query)
 
     def sessions(self, hid):
-        return session_rows(hid, self.trees[hid], self.expanded, self.query if self.in_sessions else '')
+        pane_session = self.selected[1] if self.in_panes else None
+        tree = self.trees[hid]
+        query = self.query if self.in_sessions else ''
+        # Refresh replaces the snapshot. Cursor movement and repainting can
+        # reuse the labels, but actions still revalidate live tmux IDs.
+        key = hid, pane_session, query, os.environ.get('PIMUX_LANGUAGE')
+        cache = self.session_cache
+        if cache is None or cache[0] is not tree or cache[1] != key:
+            self.session_cache = tree, key, session_rows(hid, tree, pane_session, query)
+        return self.session_cache[2]
 
     def rows(self):
         return self.sessions(self.selected[0]) if self.in_sessions else self.hosts()
@@ -287,40 +397,49 @@ class Dashboard:
 
     def end_search(self, restore=False):
         if restore and self.search_origin is not None:
-            key, self.host_offset, self.session_offset = self.search_origin
+            key, self.host_offset, self.session_offset, self.section, self.place = self.search_origin
             self.selected = key if not key or self.valid(key) else host_key(key[0])
+            if self.at_home:
+                home_ui.focus(self, self.place)
         self.search_origin = None
         self.editing = False
         self.query, self.query_cursor = '', 0
 
     def select_server(self, hid, *, remember=True):
-        if remember and self.in_sessions:
+        if remember and self.in_sessions and self.selected[1]:
             self.last_session[self.selected[0]] = self.selected
         self.end_search()
         self.selected = host_key(hid)
+        self.empty_host = None
+        if self.section == 'home':
+            self.place = hid
         self.session_offset = 0
         self.panel = None
 
     def select_session(self, hid):
         self.end_search()
         sessions = self.trees[hid]['sessions']
+        self.empty_host = None if sessions else hid
         if sessions:
             last = self.last_session.get(hid)
             self.selected = last if last and self.valid(last) else (hid, sessions[0]['id'], '', '')
-            if self.selected[3]:
-                self.expanded.add(self.selected[:2])
+        else:
+            self.selected = host_key(hid)
 
     def start(self, action, key):
         tree = self.trees.get(key[0])
+        if action == 'create' and tree and not self.in_sessions:
+            self.select_session(key[0])
         request = (action, key, tree['instance'] if tree else None)
         if action in {'create', 'close'}:
             hid, sid, _, _ = key
             host = self.links[hid].host
-            self.prompt_label = hid + ' / ' + self.links[hid].tmux_socket
+            self.prompt_label = safe_text(host['name']) + ' / ' + self.links[hid].tmux_socket
             if action == 'close':
                 session = next(s for s in tree['sessions'] if s['id'] == sid)
                 self.prompt_label = sid + '  ' + self.prompt_label + '  ·  ' + safe_text(session['name'])
-            self.prompt_label += '  ·  ' + safe_text(host['name'])
+            if tree.get('identity'):
+                self.prompt_label += '  ·  ' + safe_text(tree['identity'][1])
             self.prompt = request
             self.value, self.cursor = '', 0
             return False
@@ -360,7 +479,7 @@ class Dashboard:
             self.message = tr('Connect to a server to compare resources.', '请先连接服务器，再比较资源。')
             self.panel = None
             return
-        current = self.compare_hid if self.panel == 'overview' else self.selected[0]
+        current = self.compare_hid if self.panel == 'overview' else self.selected[0] if self.selected else None
         self.compare_hid = current if current in self.overview else self.overview[0]
         self.panel, self.scroll = 'overview', 0
         for hid in self.overview:
@@ -414,7 +533,7 @@ class Dashboard:
             self.inspect_route()
         elif name == 'r' and self.panel == 'resources':
             return self.open_resources(force=True)
-        elif name == 'KEY_ENTER' and self.panel == 'resources' and self.in_sessions:
+        elif name == 'KEY_ENTER' and self.panel == 'resources' and self.in_sessions and self.selected[1]:
             self.panel = None
             return self.start('attach', self.selected)
         elif name in ('q', 'KEY_LEFT', 'KEY_ESCAPE', 'KEY_ENTER', '?', 'g', 'i'):
@@ -424,17 +543,35 @@ class Dashboard:
     def click(self, xy):
         x, y = xy
         for row, left, right, key in self.hits:
-            if y == row and left <= x < right and self.valid(key):
-                self.editing = False
-                if not key[1]:
-                    self.select_server(key[0])
-                elif not self.in_sessions:
-                    self.end_search()
-                self.selected = key
-                if key[1] and not key[3] and x - left < 4:
-                    self.expanded.symmetric_difference_update([key[:2]])
+            if y != row or not left <= x < right:
+                continue
+            if key == ':back':
+                if self.editing:
+                    self.end_search(restore=True)
                     return False
-                return self.activate()
+                if not self.return_home and self.section == 'servers' and not self.in_sessions:
+                    self.go_home()
+                    return False
+                return self.back()
+            if self.at_home:
+                if key in home_ui.choices(self):
+                    home_ui.focus(self, key)
+                    return self.enter_home()
+                return False
+            if key == ':create':
+                return self.start('create', self.selected) if self.empty_host else False
+            if key == ':add':
+                return self.edit_server()
+            if not self.valid(key):
+                return False
+            self.end_search()
+            self.selected = key
+            if self.section == 'hidden':
+                return self.hide_server()
+            if key[1] and not key[3] and x - left < 4:
+                self.panes()
+                return False
+            return self.activate()
         return False
 
     def activate(self):
@@ -444,9 +581,84 @@ class Dashboard:
             return self.start('connect', self.selected)
         if sid:
             return self.start('attach', self.selected)
-        self.select_session(hid)
-        if not self.in_sessions:
+        if self.empty_host == hid:
             return self.start('create', self.selected)
+        self.select_session(hid)
+        return False
+
+    def enter_home(self):
+        if self.selected:
+            return self.activate()
+        if self.place == ':local':
+            self.pending = ('local', (), None)
+            return True
+        if self.place == ':add':
+            return self.edit_server()
+        self.browse('hidden' if self.place == ':hidden' else 'servers')
+        return False
+
+    def edit_server(self, action='add'):
+        from server_editor import ServerEditor
+        if self.reload_job:
+            self.message = tr('Reloading. Try again in a moment.', '正在刷新，请稍后再试。')
+            return False
+        old = None
+        if action != 'add':
+            if not self.selected:
+                return False
+            hid = self.selected[0]
+            old = self.links[hid].host
+            if 'jump' not in old:
+                self.message = tr('Use h to hide this entry in PiMux.', '按 h 可在 PiMux 中隐藏这条记录。')
+                return False
+            if hid in self.trees:
+                self.message = tr('Disconnect with d before editing.', '请先按 d 断开连接，再编辑。')
+                return False
+        self.editor = ServerEditor(self.inventory_path, old, self.links, remove=action == 'remove')
+        return False
+
+    def editor_key(self, key):
+        done, host = self.editor.on_key(key)
+        if not done:
+            return False
+        editor, self.editor = self.editor, None
+        if host:
+            hid = host['host_id']
+            if hid in self.links:
+                self.links.pop(hid).close()
+            self.errors.pop(hid, None)
+            self.discard_latency(hid)
+            self.snapshots.pop(hid, None)
+            self.resource_errors.pop(hid, None)
+            self.interrupted.pop(hid, None)
+            if editor.remove:
+                self.go_home(':all')
+                self.message = tr('Entry removed. No remote changes.', '已移除本机记录，远端未改动。')
+            else:
+                self.links[hid] = Workspace(host)
+                self.saved_here = hid
+                self.go_home(hid)
+                self.message = tr('Saved. Press Enter to connect.', '已保存。按 Enter 连接。')
+        return False
+
+    def hide_server(self):
+        if not self.selected:
+            return False
+        hid = self.selected[0]
+        if hid in self.trees:
+            self.message = tr('Disconnect with d before hiding.', '请先按 d 断开连接，再隐藏。')
+            return False
+        try:
+            self.preferences.toggle(hid, hidden=True)
+        except OSError:
+            self.message = tr('Could not update hidden servers.', '无法更新隐藏列表。')
+            return False
+        if self.at_home:
+            home_ui.focus(self)
+        else:
+            self.browse(self.section)
+        self.message = (tr('Hidden in PiMux. Press H to restore.', '已在 PiMux 隐藏。按 H 可恢复。')
+                        if hid in self.preferences.hidden else tr('Server restored.', '已恢复显示。'))
         return False
 
     def palette_target(self):
@@ -485,6 +697,8 @@ class Dashboard:
         return self.on_key(key)
 
     def on_key(self, key):
+        if self.editor:
+            return self.editor_key(key)
         if self.palette:
             return self.action_key(key)
         name = getattr(key, 'name', None) or key
@@ -504,8 +718,6 @@ class Dashboard:
                 # Commit the highlighted match without opening an SSH channel.
                 # Keep an otherwise hidden matching pane visible in the full tree.
                 if self.rows():
-                    if self.selected[3]:
-                        self.expanded.add(self.selected[:2])
                     self.end_search()
                 return False
             if name not in {'KEY_UP', 'KEY_DOWN', 'KEY_PGUP', 'KEY_PGDOWN', 'KEY_ENTER',
@@ -513,15 +725,22 @@ class Dashboard:
                 self.query, self.query_cursor = edit_line(self.query, self.query_cursor, name)
                 self.position(self.rows())
                 return False
-            if name == 'KEY_ENTER' and self.rows():
-                self.editing = False
+            if name == 'KEY_ENTER':
+                if not self.rows():
+                    return False
+                if self.in_sessions:
+                    return self.start('attach', self.selected)
+                self.end_search()
+                return self.activate()
         elif name in (':', '\x10'):
             self.open_actions()
             return False
-        elif name == '/':
-            if self.search_origin is None:
-                self.search_origin = self.selected, self.host_offset, self.session_offset
+        elif name == '/' and not self.empty_host and self.section != 'hidden':
+            self.search_origin = self.selected, self.host_offset, self.session_offset, self.section, self.place
+            if self.at_home:
+                self.section = 'servers'
             self.editing = True
+            self.position(self.rows())
             return False
         elif name == 'L':
             launcher = os.environ.get('PIMUX_LAUNCHER')
@@ -543,35 +762,69 @@ class Dashboard:
         elif name == 'o' and sys.platform == 'darwin':
             self.pending = ('proxy', (), None)
             return True
-        if name == 'q' or (name == 'KEY_ESCAPE' and not self.in_sessions):
-            return True
-        if name == 'r' and not self.in_sessions and self.reload_servers and not self.reload_job:
-            self.reload_job = self.foreground.submit(self.reload_servers)
-            self.message = tr('Reading SSH aliases…', '正在读取 SSH 别名…')
-        rows = self.rows()
-        if not rows:
-            return False
-        index = self.position(rows)
+        if not self.editing:
+            if name in ('q', 'KEY_ESCAPE') or (name == 'KEY_LEFT' and not self.at_home):
+                return self.back()
+            if name == 'b':
+                self.go_home(self.selected[0] if self.selected else self.place)
+                return False
+            if name == 'G' and self.section != 'hidden':
+                self.compare()
+                return False
+            if not self.in_sessions:
+                if name == 'r' and self.reload_servers and not self.reload_job:
+                    self.reload_job = self.foreground.submit(self.reload_servers)
+                    self.message = tr('Reading SSH aliases…', '正在读取 SSH 别名…')
+                if name == 'a':
+                    return self.edit_server()
+                if name == 'H':
+                    self.browse('hidden')
+                    return False
+                if name == 'h' or (name == 'KEY_ENTER' and self.section == 'hidden'):
+                    return self.hide_server()
+                if name in ('e', 'x') and self.section != 'hidden':
+                    return self.edit_server('edit' if name == 'e' else 'remove')
+                if self.at_home and name == 'KEY_ENTER':
+                    return self.enter_home()
+        if self.at_home:
+            items = home_ui.choices(self)
+            index = items.index(self.place)
+        else:
+            rows = self.rows()
+            if not rows and not self.empty_host:
+                if name == 'KEY_ENTER' and not self.editing and self.section == 'servers':
+                    return self.edit_server()
+                return False
+            index = self.position(rows)
+            items = [row.key for row in rows]
         if name in steps or name in ('KEY_HOME', 'KEY_END'):
-            target = index + steps.get(name, -len(rows) if name == 'KEY_HOME' else len(rows))
-            self.selected = rows[min(len(rows) - 1, max(0, target))].key
+            if items:
+                target = index + steps.get(name, -len(items) if name == 'KEY_HOME' else len(items))
+                item = items[min(len(items) - 1, max(0, target))]
+                if self.at_home:
+                    home_ui.focus(self, item)
+                else:
+                    self.selected = item
             return False
-
+        if self.section == 'hidden' or not self.selected:
+            return False
         hid, sid, _, pane = self.selected
         if name == 'KEY_ENTER':
             return self.activate()
         if name == 'i':
             self.inspect_route()
-        elif name == 'G':
-            self.compare()
         elif name == 'g':
             return self.open_resources()
-        elif name == 'p' and not sid:
+        elif name == 'p' and not self.in_sessions:
             try:
                 self.preferences.toggle(hid)
+                if self.at_home:
+                    home_ui.focus(self, hid)
+                self.message = (tr('Pinned to Home.', '已加入首页常用服务器。') if hid in self.preferences.pinned
+                                else tr('Unpinned.', '已取消收藏。'))
             except OSError:
-                self.message = tr('Could not save pinned servers.', '无法保存服务器置顶设置。')
-        elif name == 't' and not sid:
+                self.message = tr('Could not save pinned servers.', '无法保存服务器收藏设置。')
+        elif name == 't' and not self.in_sessions:
             if hid not in self.requested:
                 self.requested.append(hid)
             self.refresh_latency(time.monotonic())
@@ -579,24 +832,19 @@ class Dashboard:
             self.refresh(force=True)
             if hid in self.jobs:
                 self.manual_refresh.add(hid)
-        elif name == 's' and not sid and hid in self.trees:
+        elif name == 's' and hid in self.trees:
             return self.start('socket', self.selected)
         elif name == 'd' and not sid and hid in self.trees:
             return self.start('disconnect', self.selected)
         elif name == 'n' and hid in self.trees:
             return self.start('create', self.selected)
         elif name in {'KEY_RIGHT', 'l'}:
-            if sid:
-                self.expanded.add((hid, sid))
-            elif hid in self.trees:
+            if sid and not pane:
+                self.panes()
+            elif not sid and hid in self.trees:
                 self.select_session(hid)
-        elif name in {'KEY_LEFT', 'h', 'KEY_ESCAPE'} and sid:
-            if pane or (hid, sid) in self.expanded:
-                self.end_search()
-                self.expanded.discard((hid, sid))
-                self.selected = (hid, sid, '', '')
-            else:
-                self.select_server(hid)
+        elif name == 'h' and self.in_sessions:
+            return self.back()
         elif name in {'v', '-'} and pane:
             return self.start('horizontal' if name == 'v' else 'vertical', self.selected)
         elif name == 'x' and sid and not pane:
@@ -629,7 +877,7 @@ class Dashboard:
             if action == 'socket':
                 self.end_search()
                 self.last_session.pop(hid, None)
-                self.expanded = {key for key in self.expanded if key[0] != hid}
+                self.pane_focus.pop(hid, None)
                 self.deliver_tree(hid, link.switch_socket())
                 self.select_session(hid)
                 self.message = tr('Viewing socket ', '当前套接字 ') + link.tmux_socket
@@ -647,11 +895,13 @@ class Dashboard:
                 self.deliver_tree(hid, tree)
                 self.after_connect(hid, tree)
                 try:
-                    save_ids(self.preferences.last, [hid])
+                    self.preferences.remember(hid)
                 except OSError:
                     self.message = tr('Could not save the last server.', '无法保存上次连接的服务器。')
                 return
             operation = 'split' if action in {'horizontal', 'vertical'} else action
+            if operation == 'attach':
+                self.end_search()
             result = link.run(operation, instance=instance, target=[sid, wid, pane],
                               name=self.value if action == 'create' else '', direction=action)
             self.deliver_tree(hid, link.refresh())
@@ -660,6 +910,7 @@ class Dashboard:
                 self.selected = (hid, result, '', '')
                 self.message = tr('Session created. Enter to attach.', '已创建会话，按 Enter 进入。')
             elif operation == 'close':
+                self.select_session(hid)
                 self.message = tr('Session closed.', '已关闭会话。')
         except (OSError, ValueError, KeyboardInterrupt) as error:
             # A lost reply can follow a successful mutation. Require a fresh
@@ -676,17 +927,21 @@ class Dashboard:
             self.message = ''
 
     def render(self, width, height):
+        if self.editor:
+            return self.editor.render(width, height)
         if self.palette:
             return self.palette.render(width, height)
         return render_dashboard(self, width, height)
 
 
-def manage(inventory, config_files=None, *, latency=False):
+def manage(inventory, config_files=None, *, latency=False, home=False, inventory_path=None):
     def load():
-        return server_list(inventory, config_files)
+        from hosts import read_config
+        return server_list(read_config(inventory_path) if inventory_path else inventory, config_files)
 
     tty = os.ttyname(sys.stdin.fileno()) if sys.stdin.isatty() and sys.stdout.isatty() else None
-    dashboard = Dashboard(*load(), latency=bool(tty and latency), reload_servers=load)
+    dashboard = Dashboard(*server_list(inventory, config_files), latency=bool(tty and latency),
+                          reload_servers=load, home=home, inventory_path=inventory_path)
     try:
         while True:
             run_screen(dashboard.render, dashboard.on_key, dashboard.refresh, interval=.12,
@@ -694,12 +949,17 @@ def manage(inventory, config_files=None, *, latency=False):
             if dashboard.pending is None:
                 return 0
             if dashboard.pending[0] == 'local':
-                break
+                launcher = os.environ.get('PIMUX_LAUNCHER')
+                if not launcher or os.environ.get('PIMUX_RETURN_LOCAL') or os.environ.get('TMUX'):
+                    return 0
+                dashboard.pending = None
+                dashboard.go_home(':local')
+                # Suspend painting while local tmux owns the terminal. Existing
+                # authenticated masters remain private to this one picker.
+                result = subprocess.run([launcher, 'local'], env={**os.environ, 'PIMUX_RETURN_HOME': '1'})
+                if result.returncode:
+                    dashboard.message = tr('Could not open local sessions.', '无法打开本机会话。')
+                continue
             dashboard.execute(tty)
     finally:
         dashboard.close()
-    if not os.environ.get('PIMUX_RETURN_LOCAL') and not os.environ.get('TMUX'):
-        launcher = os.environ.get('PIMUX_LAUNCHER')
-        if launcher:
-            os.execv(launcher, [launcher, 'local'])
-    return 0

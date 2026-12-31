@@ -267,6 +267,9 @@ def test_dashboard_empty_inventory_does_not_connect_or_create(tmp_path, monkeypa
         refresh()
         assert not on_key('n')
         assert not on_key('KEY_ENTER')
+        dashboard = render.__self__
+        assert dashboard.editor and not dashboard.pending
+        assert not on_key('KEY_ESCAPE')
         assert on_key('q')
     monkeypatch.setattr(workspaces_ui, 'run_screen', screen)
     assert manage([], [tmp_path / 'missing-ssh-config']) == 0
@@ -496,13 +499,12 @@ def test_dashboard_mouse_keyboard_and_confirmation_fit_both_layouts(tmp_path, wi
         assert not view.on_key(mouse(7, 4))
         assert view.selected == ('beta', '$0', '', '')
         display_picker(view, width, 13)
-        # Right-hand side at wide widths, single column otherwise.
-        start = min(width // 3, 36) + 3 if width >= 84 else 0
-        assert not view.on_key(mouse(start + 2, 4))
-        assert ('beta', '$1') in view.expanded
+        # The first four cells open the selected session's pane list at any width.
+        assert not view.on_key(mouse(2, 4))
+        assert view.in_panes and view.selected == ('beta', '$1', '@4', '%3')
         text = display_picker(view, width, 13)
-        assert 'Pane 1' in text
-        assert view.on_key(mouse(start + 7, 6))
+        assert 'Pane 1' in text and 'common' not in text and text.count('▌') == 1
+        assert view.on_key(mouse(7, 4))
         assert view.pending[1] == ('beta', '$1', '@4', '%4')
         view.pending = None
         view.on_key('KEY_LEFT')
@@ -848,7 +850,7 @@ def test_picker_tab_keeps_a_filtered_pane_for_resource_review(tmp_path):
 
 
 @pytest.mark.parametrize('lang', ['en', 'zh'])
-def test_narrow_picker_shows_connection_count_and_distinguishes_pane_programs(tmp_path, monkeypatch, lang):
+def test_picker_names_one_machine_and_distinguishes_pane_programs(tmp_path, monkeypatch, lang):
     monkeypatch.setenv('PIMUX_LANGUAGE', lang)
     view = picker(tmp_path)
     try:
@@ -856,7 +858,9 @@ def test_narrow_picker_shows_connection_count_and_distinguishes_pane_programs(tm
             view.on_key(key)
         for width in (43, 62, 83, 84, 105):
             rendered = display_picker(view, width, 16)
-            assert '2/3' in rendered.splitlines()[0] and '…' not in rendered.splitlines()[0]
+            assert 'SSH' in rendered.splitlines()[0] and '测试 alpha' in rendered.splitlines()[0]
+            assert not any(label in rendered for label in ('beta', 'gamma', 'common', '2/3', '│'))
+            assert rendered.count('▌') == 1 and '实验' in rendered.splitlines()[2]
             assert 'python' in rendered and 'tail' in rendered
             assert view.selected == ('alpha', '$1', '@4', '%4')
     finally:

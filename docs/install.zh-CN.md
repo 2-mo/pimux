@@ -52,7 +52,7 @@ pimux doctor
 pimux
 ```
 
-首次启动，Mac 打开服务器列表，Linux 打开本机会话管理器。用 `pimux home servers` 或 `pimux home local` 固定首页，`pimux home auto` 恢复平台默认值。只改本次启动可运行 `PIMUX_HOME_VIEW=local pimux`。在 PiMux 工作区内执行 `pimux` 则打开当前工作区的管理器。
+首次启动时，Mac 首页可选本机和常用服务器，也能直接添加机器。Linux 打开本机会话管理器。用 `pimux home servers` 或 `pimux home local` 固定首页，`pimux home auto` 恢复平台默认值。只改本次启动可运行 `PIMUX_HOME_VIEW=local pimux`。在 PiMux 工作区内执行 `pimux` 则打开当前工作区的管理器。
 
 升级后遇到“未知命令”时，用 `type -a pimux` 检查顺序，排在最前面的命令会生效。如果用脚本安装，比较 `"$HOME/.local/bin/pimux" doctor` 和 `pimux doctor` 的结果。如果不同，在 shell 启动文件中把选定的安装目录放到 PATH 前面。脚本会提示其他同名程序的位置，并保留已有文件。
 

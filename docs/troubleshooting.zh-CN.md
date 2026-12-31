@@ -20,6 +20,8 @@ pimux doctor --json
 
 ## 没有别名或出现同名主机
 
+在首页按 `a` [手动添加地址](hosts.zh-CN.md#添加第一台服务器)，不必编辑 SSH 文件。按 `H` 检查隐藏列表，或按 `r` 刷新本地配置。**SSH 自动识别**表示本机配置里的候选项，**已连接**表示当前已建立 SSH 连接。遇到相似名称，按 `i` 核对最终地址和账号。
+
 ```sh
 pimux hosts discover
 pimux hosts --ssh-config "$HOME/.ssh/config" manage

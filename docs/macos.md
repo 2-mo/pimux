@@ -2,20 +2,22 @@
 
 [简体中文](macos.zh-CN.md) · [Install on macOS](install.md#macos)
 
-Use your usual terminal. PiMux opens the server list first on a fresh Mac. Your shell, terminal tabs, fonts and system shortcuts stay under the terminal application's control. The Mac preview targets Apple silicon and macOS 15+. Intel Macs have not been validated.
+Open PiMux in your usual terminal. Your terminal app still controls tabs, fonts, shell and system shortcuts. The Mac preview targets Apple silicon and macOS 15+. Intel Macs have not been validated.
 
 ## From a new tab to your work
 
-1. Run `pimux`. Type `/` and part of a server name. If the list is empty, [add an SSH alias](hosts.md#add-your-first-server). Press `Tab` to keep the match before using a letter shortcut, or `Esc` to restore your earlier selection.
-2. Select a server and press `Enter`. After connection, search by session name, project path or foreground command. `→` shows individual panes. On a small screen, `←` steps back to the server list.
-3. With a session selected, `g` shows resources. `Enter` opens that session directly from the resource view. While attached, use the remote tmux prefix, commonly `Ctrl-b` then `d` to detach.
-4. To compare two machines, return to the server list with `←`, connect another host, then press `G`. Use separate tabs for simultaneous sessions.
+1. Run `pimux`. Home shows **This Mac**, **My servers** and **Manage servers**. Browse SSH aliases under **All servers**, pin the ones you use with `p` or [add an address](hosts.md#add-your-first-server) with `a`. Press `L` to switch language.
+2. Press `Enter` on a machine. The header shows **SSH** and that server’s name. Press `/` to find a session, command or path. During search, press `Tab` to keep a match or `Esc` to restore your selection.
+3. `Enter` attaches immediately. To choose a pane first, press `→`. `g` shows resources for the same machine. `Enter` also attaches from the resource view. Use the server’s tmux prefix, usually `Ctrl-b`, then `d` to detach.
+4. In the picker, `Esc` goes back one level on every screen size. Press `b` for Home. Connect another host and press `G` to compare free memory. Use a second terminal tab for simultaneous input.
 
-The last successfully connected host is highlighted on your next launch. Reconnecting is explicit. Use `p` to pin frequent hosts and `i` to review [SSH jumps, Tailscale and forwards](networking.md). A missing session often lives on a different tmux socket. Try `s` on the connected server row.
+PiMux highlights the last successful host at startup and waits for you to connect. Press `i` to review [SSH jumps, Tailscale and forwards](networking.md). Press `s` on the connected server or session list to check another tmux socket.
 
 ## Work on the Mac itself
 
-Press `Tab` in the server picker to close its links and open the local manager. Or run `pimux local` in another tab. Use `pimux -n notes` for a named local session. `pimux home local` makes local sessions the default. `pimux home auto` restores the Mac server picker.
+Choose **This Mac** on Home, or press `Tab` outside search. Press `b` in the local manager to return Home. Existing SSH connections stay open while you work locally. Network changes can still interrupt them. Use `d` on an individual server to disconnect or `q` on Home to close the picker.
+
+Run `pimux local` for a separate local manager or `pimux -n notes` to open a named local session. `pimux home local` starts locally by default. `pimux home auto` restores Home on Mac.
 
 - Keep using `⌘T` and `⌘V` in terminals that bind them to a new tab and paste. Inside a local PiMux window, press and release `Ctrl-a`, then `y` to copy the directory. `pimux doctor --clipboard` helps verify OSC 52 support. Use `Ctrl-a` then `]` to paste the tmux buffer.
 - `pimux gpu` shows local Apple GPU information when available. Utilization depends on the driver. To see a Linux GPU, use `g` on that host.

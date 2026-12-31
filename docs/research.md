@@ -4,9 +4,13 @@
 
 Suppose you train on `gpu-lab`, evaluate on `compute-02` and read logs from a Mac. Both machines have a session called `vision`. Keep the host, account and session visible while deciding which program to touch.
 
+## Keep the right targets on Home
+
+Choose **All servers** and pin `gpu-lab` and `compute-02` with `p`. Check each destination with `i`. If `gateway` only handles SSH forwarding, leave it in the jump settings. To add a private target, press `a` and follow [the connection form](hosts.md#add-your-first-server). Use `Tab` to work on local notes, then `b` to return Home with both connections open.
+
 ## Pick a server for the next run
 
-1. Connect to `gpu-lab`, press `←` to return to servers and connect to `compute-02`. Use `G` to compare **only connected hosts**. A slow host can keep loading while you inspect the other one.
+1. Connect to `gpu-lab`, press `b` to return Home and connect to `compute-02`. Use `G` to compare **only connected hosts**. A slow host can keep loading while you inspect the other one.
 2. Each row shows available system RAM and the single GPU with the most free memory among readable cards. `#2  21.5 GiB` means GPU index 2 had about 21.5 GiB free at collection time. Narrow terminals prioritize GPU information. A dash means unavailable.
 3. Select a row, press `g` for all visible cards and `r` for a fresh snapshot. Samples may be cached for 60 seconds. Readings cover the machine as reported by its tools. A scheduler, container limit or another user may restrict what your job can use.
 4. Check the cluster's allocation rules before launching. PiMux does not reserve GPUs, submit jobs or move a running process. Use the scheduler's allocation and device mapping, especially inside a job.

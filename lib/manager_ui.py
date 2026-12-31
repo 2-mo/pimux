@@ -23,7 +23,7 @@ CYAN = "#63c5f8"
 PURPLE = "#b7a1e8"
 GREEN = "#9ccf9e"
 WARNING = "#e5a35b"
-SELECTED = "on #303b4e"
+SELECTED = "bold #d8dce4 on #303b4e"
 SHELLS = {"bash", "zsh", "fish", "sh", "dash", "ksh"}
 
 
@@ -133,9 +133,13 @@ def entry_row(entry, width, *, searching=False, state_column=False):
 
 
 def render(entries, navigation, *, width, height, selected, count, query="", searching=False, error="",
-           sidebar_width=0, nav_focused=False, nav_selected="manager", nav_offset=0, query_cursor=0):
+           nav_focused=False, nav_selected="manager", nav_offset=0, query_cursor=0):
     heading = text(" PiMux", TITLE_STYLE)
-    heading.append(" · ", style=MUTED)
+    if os.environ.get("SSH_TTY") or os.environ.get("SSH_CONNECTION"):
+        machine = "SSH · " + text(os.uname().nodename).plain
+    else:
+        machine = tr("This Mac", "本机 Mac") if sys.platform == "darwin" else tr("Local", "本机")
+    heading.append("  /  " + machine + "  /  ", style=CYAN)
     heading.append(tr("Session manager", "会话管理"), style=TEXT)
     heading.no_wrap, heading.overflow = True, "ellipsis"
     position = text(f" [{selected + 1 if count else 0}/{count}]", MUTED)
@@ -149,46 +153,40 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
         search.append(tr("Search by project, program or path", "按项目、程序或目录搜索分屏"), style=MUTED)
     search.no_wrap, search.overflow = True, "ellipsis"
     search_bar = columns((search, search_width), (position, position.cell_len))
-    main_width = width - sidebar_width - 2 if sidebar_width else width
-    menu_heading = text(" " + tr("Menu", "菜单"), "bold " + (CYAN if nav_focused else PURPLE))
-    menu_heading.append(" · Tab", style=MUTED)
-    sessions_heading = text(" " + (tr("Panes", "分屏") if searching or query else tr("Sessions", "会话")), "bold " + (PURPLE if nav_focused else CYAN))
-    if not sidebar_width:
-        sessions_heading = text(" " + tr("Menu · Tab", "菜单 · Tab"), MUTED)
-    model = {node.identity: node for node in navigation_entries("home")}
-    tree = []
-    budget = max(1, height - 8)
-    if nav_offset:
-        menu_heading.append(" ↑", style=CYAN)
-    if nav_offset + budget < len(navigation):
-        menu_heading.append(" ↓", style=CYAN)
-    for index in range(nav_offset, min(len(navigation), nav_offset + budget)):
-        identity, expanded = navigation[index]
-        node = model[identity]
-        last = index + 1 == len(navigation) or model[navigation[index + 1][0]].parent != node.parent
-        tree.append(navigation_row(node, expanded=expanded, last=last,
-                                   selected=identity == nav_selected, focused=nav_focused,
-                                   width=sidebar_width or width))
-    state_column = any(entry.name and state_label(entry).plain for entry in entries)
-    session_rows = [entry_row(replace(entry, selected=entry.selected and not nav_focused),
-                              main_width, searching=bool(query), state_column=state_column) for entry in entries]
-    if not count:
-        session_rows.extend([Text(""), text(tr(" No matching panes" if query or searching else " No sessions yet",
-                                               " 没有匹配的分屏" if query or searching else " 暂无会话"), "bold " + TEXT),
-                             key_hints([(" Esc", tr("clear search", "清除搜索"))] if query or searching else
-                                       [(" n", tr("new session", "新建会话")), ("Enter", tr("confirm", "确认"))])])
+    if nav_focused or not (count or searching or query):
+        search_bar = Text("")
     body = [heading, search_bar]
-    if sidebar_width:
-        body.append(columns((menu_heading, sidebar_width), (text("│ ", MUTED), 2),
-                            (sessions_heading, main_width)))
-        for index in range(max(len(tree), len(session_rows))):
-            left = tree[index] if index < len(tree) else Text()
-            right = session_rows[index] if index < len(session_rows) else Text()
-            body.append(columns((left, sidebar_width), (text("│ ", "#424b5c"), 2), (right, main_width)))
-    elif nav_focused:
-        body.extend([menu_heading, *tree])
+    if nav_focused:
+        menu_heading = text(" " + tr("Menu", "菜单"), "bold " + CYAN)
+        menu_heading.append(" · Tab " + tr("sessions", "会话"), style=MUTED)
+        model = {node.identity: node for node in navigation_entries("home")}
+        budget = max(1, height - 8)
+        if nav_offset:
+            menu_heading.append(" ↑", style=CYAN)
+        if nav_offset + budget < len(navigation):
+            menu_heading.append(" ↓", style=CYAN)
+        body.append(menu_heading)
+        for index in range(nav_offset, min(len(navigation), nav_offset + budget)):
+            identity, expanded = navigation[index]
+            node = model[identity]
+            last = index + 1 == len(navigation) or model[navigation[index + 1][0]].parent != node.parent
+            body.append(navigation_row(node, expanded=expanded, last=last,
+                                       selected=identity == nav_selected, focused=True, width=width))
     else:
-        body.extend([sessions_heading, *session_rows])
+        title = tr("Panes", "分屏") if searching or query else tr("Sessions", "会话")
+        level = text(" " + title, "bold " + CYAN)
+        level.append("    Tab " + tr("menu", "菜单"), style=MUTED)
+        body.append(level)
+        state_column = any(entry.name and state_label(entry).plain for entry in entries)
+        body.extend(entry_row(entry, width, searching=bool(query), state_column=state_column) for entry in entries)
+        if not count and (query or searching):
+            body.extend([text(tr(" No matching panes", " 没有匹配的分屏"), "bold " + TEXT),
+                         key_hints([(" Esc", tr("clear search", "清除搜索"))])])
+        elif not count:
+            create = text("▌ " + tr("+ New session", "+ 新建会话"), SELECTED)
+            create.truncate(width, overflow="ellipsis", pad=True)
+            body.extend([create, text(tr("  No sessions yet. Press Enter to choose a name.",
+                                         "  暂无会话。按 Enter 输入会话名称。"), MUTED)])
     if nav_focused:
         hints = [("↑↓", tr("select", "选择")), ("←→", tr("expand", "展开")),
                  ("Enter", tr("open", "进入")), ("Tab", tr("sessions", "会话")), ("q", tr("back", "返回"))]
@@ -213,14 +211,15 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
         hints.insert(1, (":", tr("actions", "操作")))
     focused = next((entry for entry in entries if entry.selected), None)
     message = text(error, "red") if error else text(
-        " " + focused.path if focused and focused.path and main_width < 64 and not nav_focused else
-        tr(" Click an item to open · arrows to expand · Tab to switch focus",
-           " 点击进入 · 方向键展开 · Tab 切换区域"), MUTED)
+        " " + focused.path if focused and focused.path and width < 64 and not nav_focused else
+        tr(" Click to open · Tab returns to sessions", " 点击进入 · Tab 返回会话"), MUTED)
     message.no_wrap, message.overflow = True, "ellipsis"
     if not error and not nav_focused and not searching:
-        actions = [("n", tr("new session", "新建会话"))]
-        if not focused:
-            actions.extend([("b", tr("servers", "远程服务器")), ("?", tr("help", "帮助"))])
+        actions = [("b", tr("home", "首页")), ("n", tr("new session", "新建会话"))]
+        if not focused and not query:
+            hints = [("Enter", tr("new session", "新建会话")), ("b", tr("home and servers", "首页和服务器")),
+                     ("Tab", tr("menu", "菜单")), ("?", tr("help", "帮助")), ("q", tr("back", "返回"))]
+            actions = []
         if focused:
             target = (tr("pane", "分屏") if focused.pane else
                       tr("window", "窗口") if focused.name else tr("session", "会话"))
@@ -229,7 +228,7 @@ def render(entries, navigation, *, width, height, selected, count, query="", sea
                 actions.append(("d", tr("preview", "预览")))
             if width >= 80:
                 actions.append(("p", tr("unpin" if focused.pinned else "pin", "取消置顶" if focused.pinned else "置顶")))
-        message = Group(message, key_hints(actions)) if focused and focused.path and main_width < 64 else key_hints(actions)
+        message = Group(message, key_hints(actions)) if focused and focused.path and width < 64 else key_hints(actions)
     return screen(Group(*body), key_hints(hints), width, height, message=message)
 
 
@@ -282,7 +281,7 @@ class FramePainter(ScreenPainter):
 
 def draw_frame(request, binary, socket, pins, control, painter):
     (language, width, height, selected, offset, visible, searching, query, cursor, error,
-     sidebar, focus, nav_id, nav_offset, sid, wid, pane, expanded, *nodes) = request
+     focus, nav_id, nav_offset, sid, wid, pane, expanded, *nodes) = request
     os.environ["PIMUX_LANGUAGE"] = language
     width, height, selected, offset, visible = map(int, (width, height, selected, offset, visible))
     navigation = [(node[1:], node[0] == "1") for node in nodes]
@@ -298,14 +297,12 @@ def draw_frame(request, binary, socket, pins, control, painter):
         selected = next((i for i, (target, _) in enumerate(rows) if target == (sid, wid, pane)), selected)
     selected = min(selected, max(0, len(rows) - 1))
     offset = max(0, selected - visible + 1, min(offset, selected, len(rows) - visible))
-    if focus == "auto":
-        focus = "false" if rows else "true"
     page = rows[offset:offset + visible]
     entries = [replace(entry, selected=i == selected) for i, (_, entry) in enumerate(page, offset)]
     with console.capture() as capture:
         console.print(render(entries, navigation, width=width, height=height, selected=selected,
                              count=len(rows), query=query, searching=searching == "true", error=error,
-                             sidebar_width=int(sidebar), nav_focused=focus == "true", nav_selected=nav_id,
+                             nav_focused=focus == "true", nav_selected=nav_id,
                              nav_offset=int(nav_offset), query_cursor=int(cursor)), end="", width=width)
     painter.paint(capture.get().rstrip("\n"), width, height, 3 + selected - offset)
     # Only machine IDs cross back to Bash. A click acts on the exact row *drawn*,
