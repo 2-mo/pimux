@@ -36,7 +36,9 @@ Run this inside your new session.
 while true; do date; sleep 5; done
 ```
 
-Press and release the tmux prefix, then press `d`. PiMux-managed local workspaces use `Ctrl-a`. Stock remote tmux uses `Ctrl-b`. The remote picker displays the selected session's prefix when available. A customized tmux configuration may change the detach key.
+If the PiMux bottom bar shows **Split →**, click it to open a second shell. The clock keeps running on the left. Click the clock pane again. Use **detach** to leave both running.
+
+From the keyboard press and release the tmux prefix, then press `d`. PiMux workspaces use `Ctrl-a`. Stock remote tmux normally uses `Ctrl-b`. The remote picker shows the selected session’s prefix when available.
 
 ## Return and stop the clock
 

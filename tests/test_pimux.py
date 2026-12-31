@@ -383,9 +383,38 @@ def test_installed_config_loads_and_reload_does_not_duplicate_features(tmp_path,
     assert tmux("list-panes", "-t", "=seed", "-F", "#{pane_dead}") == "0"
 
 
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux SSH helper uses /proc and /etc/machine-id')
+@pytest.mark.parametrize('ordinary', [False, True])
+def test_picker_create_uses_the_installed_theme_only_on_a_new_pimux_server(server, monkeypatch, ordinary):
+    import remote_workspace
+
+    env, tmux = server
+    monkeypatch.setenv('TMUX_TMPDIR', env['TMUX_TMPDIR'])
+    home = Path.home()
+    assert install(home).returncode == 0
+    (home / '.config/pimux/language').write_text('zh\n')
+    other = tmux('list-panes', '-a', '-F', '#{pid} #{pane_pid} #{prefix}')
+    assert remote_workspace.server_instance('pimux') is None
+    if ordinary:
+        tmux('-L', 'pimux', '-f', '/dev/null', 'new-session', '-d', '-s', 'ordinary', 'sleep 60')
+    try:
+        for name in ('实验 一', 'experiment two'):
+            sid = remote_workspace.perform(dict(operation='create', socket='pimux', name=name,
+                                                instance=remote_workspace.server_instance('pimux')))
+            assert re.fullmatch(r'\$\d+', sid)
+            status = tmux('-L', 'pimux', 'display', '-p', '-t', sid + ':',
+                          '#{session_name} #{prefix} #{@pimux_language}')
+            assert status == name + (' C-b' if ordinary else ' C-a zh')
+            hints = tmux('-L', 'pimux', 'show', '-gqv', '@pimux_hint_side')
+            assert not hints if ordinary else '左右分屏' in hints
+        assert tmux('list-panes', '-a', '-F', '#{pid} #{pane_pid} #{prefix}') == other
+    finally:
+        subprocess.run(['tmux', '-L', 'pimux', 'kill-server'], env=env, capture_output=True)
+
+
 @pytest.mark.parametrize("width", [40, 80, 160])
 @pytest.mark.parametrize("language,detach", [("en", "detach"), ("zh", "离开")])
-def test_status_footer_reveals_shortcuts_only_after_prefix(tmp_path, server, width, language, detach):
+def test_status_footer_shows_direct_actions_and_preserves_context(tmp_path, server, width, language, detach):
     env, tmux = server
     directory = tmp_path / ("project-" * 30 if language == "en" else "项目目录" * 20)
     directory.mkdir()
@@ -420,10 +449,24 @@ def test_status_footer_reveals_shortcuts_only_after_prefix(tmp_path, server, wid
     try:
         wait_for(lambda: tmux("list-clients", "-F", "#{session_name}") == "seed")
         assert tmux("list-clients", "-F", "#{client_width}") == str(width)
-        normal = f"Ctrl-a → d {detach}"
-        assert rendered("@pimux_hint_normal") == normal
+        if width >= 80:
+            machine = tmux("list-clients", "-F", "#{q|h|;=/12/…:host_short}")
+            tmux("set-environment", "-t", "seed", "SSH_CONNECTION", "192.0.2.1 4242 192.0.2.2 22")
+            assert "SSH " + machine + " / seed" in rendered("status-left")
+            tmux("set-environment", "-t", "seed", "-r", "SSH_CONNECTION")
+            local = "Local" if language == "en" else "本机"
+            assert local + " " + machine + " / seed" in rendered("status-left")
+        normal = rendered("@pimux_hint_normal")
+        assert normal.startswith("Ctrl-a") and f"d {detach}" in normal
+        assert all(key in normal for key in (" v ", " - "))
+        if width >= 80:
+            for label in (("Split →", "Split ↓", "Zoom", "List", "More") if language == "en"
+                          else ("左右分屏", "上下分屏", "放大", "会话", "更多")):
+                assert label in normal
+        if width >= 100:
+            assert "g GPU" in normal and " c " in normal
         footer = rendered("status-format[1]")
-        assert footer.endswith(f" {normal}")
+        assert footer.endswith(normal)
         assert str(directory) not in footer
         assert directory.name[-5:] in footer
         assert 0 < footer_width() <= width
@@ -439,9 +482,10 @@ def test_status_footer_reveals_shortcuts_only_after_prefix(tmp_path, server, wid
             wait_for(lambda: tmux("list-clients", "-F", "#{client_prefix}") == "0")
             assert rendered("status-format[1]") == footer
 
-        # Contextual mode hints still take precedence over the quiet footer.
+        # Contextual mode hints take precedence over the action bar.
         tmux("copy-mode", "-t", pane)
         assert "[COPY]" in rendered("status-format[1]")
+        assert 'range=user|pm-' not in tmux('list-clients', '-F', '#{E:status-format[1]}')
         tmux("send-keys", "-t", pane, "-X", "cancel")
         assert rendered("status-format[1]") == footer
         os.write(master, b"\x01d")
@@ -461,7 +505,7 @@ def test_status_footer_reveals_shortcuts_only_after_prefix(tmp_path, server, wid
 def test_status_footer_expands_path_and_prefix_at_supported_widths(tmp_path, server, preview_terminals, language, columns):
     env, tmux = server
     start, wait_for = preview_terminals
-    cwd = tmp_path / 'terminal path TQ7'
+    cwd = tmp_path / 'TQ7' if columns == 80 else tmp_path / 'terminal path TQ7'
     cwd.mkdir()
     tmux('source-file', str(SOURCE / 'config/tmux.conf'))
     tmux('set-option', '-g', '@pimux_language', language)
@@ -479,6 +523,13 @@ def test_status_footer_expands_path_and_prefix_at_supported_widths(tmp_path, ser
 
     normal = footer()
     assert 'TQ7' in normal, normal
+    if columns == 80:
+        assert '…/TQ7' in normal
+        tmux('set-environment', '-t', 'seed', 'HOME', str(tmp_path.resolve()))
+        assert '~/TQ7' in footer()
+        tmux('set-environment', '-t', 'seed', 'HOME', str(cwd.resolve()))
+        assert tmux('list-clients', '-F', '#{E:@pimux_hint_path}') == '~'
+        tmux('set-environment', '-t', 'seed', 'HOME', env['HOME'])
     assert 'Ctrl-a' in normal and ('detach' if language == 'en' else '离开') in normal
     os.write(client[1], b'\x01')
     wait_for(lambda: tmux('list-clients', '-F', '#{client_prefix}') == '1')
@@ -783,6 +834,8 @@ def test_shared_server_reload_and_short_command_preserve_other_sessions(server):
     tmux('bind-key', '-r', 'g', 'set-option', '@original_gpu_key', 'used')
     tmux('bind-key', 'v', 'set-option', '@original_split_key', 'used')
     tmux('bind-key', '｜', 'set-option', '@original_fullwidth_split_key', 'used')
+    tmux('bind-key', '-n', 'MouseUp1Status', 'set-option', '@original_status_click', 'used')
+    status_key = tmux('list-keys', '-T', 'root', 'MouseUp1Status')
     tmux('unbind-key', 'h')
     global_before = tmux('show-options', '-g')
     personal_before = tmux('show-options', '-t', 'personal')
@@ -806,6 +859,8 @@ def test_shared_server_reload_and_short_command_preserve_other_sessions(server):
     assert tmux('show-options', '-qv', '-t', 'seed', 'mouse') == 'on'
     assert tmux('show-options', '-Aqv', '-t', 'personal', 'mouse') == 'off'
     assert tmux('show-options', '-qv', '-t', 'seed', 'status-interval') == '5'
+    assert tmux('list-keys', '-T', 'root', 'MouseUp1Status') == status_key
+    assert 'range=user|pm-' not in tmux('display-message', '-p', '-t', 'seed', '#{E:status-format[1]}')
     assert tmux('list-panes', '-a', '-F', '#{pane_id} #{pane_pid}') == panes_before
 
     # The same physical keys retain their original behavior in an ordinary session.
@@ -861,6 +916,89 @@ def test_shared_server_reload_and_short_command_preserve_other_sessions(server):
         wait_terminal(client, master, timeout=5)
         os.close(master)
         os.close(slave)
+
+
+@pytest.mark.parametrize('columns,language', [(40, 'en'), (80, 'zh'), (112, 'en')])
+def test_footer_clicks_split_the_right_client_and_leave_processes_running(
+        tmp_path, server, preview_terminals, nvidia_gpu_source, columns, language):
+    from rich.cells import cell_len
+
+    env, tmux = server
+    start, wait_for = preview_terminals
+    cwd = tmp_path / 'project 研究 #1'
+    cwd.mkdir()
+    tmux('respawn-pane', '-k', '-t', '=seed:', '-c', str(cwd), 'sleep 90')
+    native = tmux('list-keys', '-T', 'root', 'MouseDown1Status')
+    for _ in range(2):
+        tmux('source-file', str(SOURCE / 'config/tmux.conf'))
+    assert tmux('list-keys', '-T', 'root', 'MouseDown1Status') == native
+    if not tmux('show-options', '-gqv', '@pimux_toolbar'):
+        pytest.skip('user-defined status ranges require tmux 3.4 or later')
+    tmux('set', '-g', 'default-command', 'sleep 90')
+    tmux('set', '-g', '@pimux_language', language)
+    Path(env['PIMUX_LANGUAGE_FILE']).write_text(language + '\n')
+    tmux('set', '-g', '@pimux_launcher', str(nvidia_gpu_source / 'bin/pimux'))
+    tmux('set', '-g', 'status-right', '')
+    tmux('set', '-g', 'status-left', 'READY-#S ')
+    tmux('new-session', '-d', '-s', 'peer', 'sleep 90')
+    before = set(tmux('list-panes', '-a', '-F', '#{pane_id} #{pane_pid}').splitlines())
+    first = start(['tmux', 'attach-session', '-t', 'seed'], env)
+    fcntl.ioctl(first[2], termios.TIOCSWINSZ, struct.pack('HHHH', 24, columns, 0, 0))
+    wait_for(lambda: b'READY-seed' in first[3] and tmux('list-clients', '-F', '#{client_width}') == str(columns))
+    peer = start(['tmux', 'attach-session', '-t', 'peer'], env)
+    wait_for(lambda: b'READY-peer' in peer[3])
+
+    def state(fmt):
+        return tmux('list-clients', '-f', '#{==:#{session_name},seed}', '-F', fmt)
+
+    def click(key):
+        # Read the actual localized cell widths, including wide labels.
+        rendered = state('#{E:@pimux_hint_normal}')
+        bar = re.sub(r'#\[[^]]*\]', '', rendered)
+        index = bar.index(' ' + key + ' ') + 1
+        col = columns - int(state('#{w:#{E:@pimux_hint_normal}}')) + cell_len(bar[:index]) + 1
+        assert 0 < col <= columns
+        os.write(first[1], f'\x1b[<0;{col};24M\x1b[<0;{col};24m'.encode())
+
+    click('v')
+    wait_for(lambda: state('#{window_panes}') == '2')
+    assert int(state('#{pane_left}')) > 0 and state('#{pane_top}') == '0'
+    assert Path(state('#{pane_current_path}')).samefile(cwd)
+    click('-')
+    wait_for(lambda: state('#{window_panes}') == '3')
+    assert int(state('#{pane_left}')) > 0 and int(state('#{pane_top}')) > 0
+    assert Path(state('#{pane_current_path}')).samefile(cwd)
+    if columns >= 80:
+        click('z')
+        wait_for(lambda: state('#{window_zoomed_flag}') == '1')
+        assert ('还原' if language == 'zh' else 'Back') in state('#{E:status-format[1]}')
+        click('z')
+        wait_for(lambda: state('#{window_zoomed_flag}') == '0')
+    if columns == 80:
+        for action, title in [('s', '会话管理'), ('h', '工作终端')]:
+            first[3].clear()
+            click(action)
+            wait_for(lambda: title.encode() in first[3])
+            assert title.encode() not in peer[3]
+            first[3].clear()
+            os.write(first[1], b'q')
+            wait_for(lambda: b'READY-seed' in first[3])
+    if columns >= 100:
+        first[3].clear()
+        click('g')
+        wait_for(lambda: 'PiMux · GPU'.encode() in first[3])
+        assert 'PiMux · GPU'.encode() not in peer[3]
+        first[3].clear()
+        os.write(first[1], b'q')
+        wait_for(lambda: b'READY-seed' in first[3])
+        click('c')
+        wait_for(lambda: state('#{session_windows}') == '2')
+        assert state('#{window_name}') == 'shell' and Path(state('#{pane_current_path}')).samefile(cwd)
+    click('d')
+    wait_for(lambda: first[0].poll() is not None)
+    assert first[0].returncode == 0 and peer[0].poll() is None
+    assert tmux('list-clients', '-F', '#{session_name} #{window_panes}') == 'peer 1'
+    assert before <= set(tmux('list-panes', '-a', '-F', '#{pane_id} #{pane_pid}').splitlines())
 
 
 @pytest.mark.parametrize('pipe_key', ['|', '｜'], ids=['ascii', 'fullwidth'])
@@ -2697,6 +2835,8 @@ def test_install_checks_new_runtime_module_before_replacing_launcher(tmp_path):
 
 
 def test_install_reload_preserves_other_server_and_its_attached_client(tmp_path, server, preview_terminals):
+    import shlex
+
     env, tmux = server
     start, wait_for = preview_terminals
     home = tmp_path / 'home'
@@ -2732,6 +2872,10 @@ def test_install_reload_preserves_other_server_and_its_attached_client(tmp_path,
         assert result.returncode == 0, result.stdout + result.stderr
         assert tmux('-L', 'install-main', 'show-options', '-gqv', '@pimux_theme')
         assert tmux('-L', 'install-main', 'show-options', '-qv', '-t', 'fresh', '@pimux_launcher') == str(home / '.local/bin/pimux')
+        # The installer removes its checkout on exit. Splitting an already
+        # running session must still start the installed interactive shell.
+        default = tmux('-L', 'install-main', 'show-options', '-qv', '-t', 'fresh', 'default-command')
+        assert shlex.split(default)[-3:] == ['--rcfile', str(home / '.config/pimux/shell.bash'), '-i']
         assert old_settings == (tmux('show-options', '-g'), tmux('show-options', '-t', 'seed'), tmux('list-keys'))
         assert before == [programs_and_clients(options) for options in ([], ['-L', 'install-main'])]
         assert old_client[0].poll() is None and primary_client[0].poll() is None

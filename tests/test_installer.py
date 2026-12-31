@@ -102,7 +102,9 @@ else: sys.exit(2)
         prelude = f'source "$1"; installer_uid() {{ echo {uid}; }}; '
         if managed:
             prelude += 'apt_owns_tmux() { [[ $1 == "$EXPECTED_BINARY" ]]; }; '
-        command = ['bash', '-c', prelude + code, 'test', str(SETUP)]
+        # Keep the isolated tool PATH without downgrading to macOS /bin/bash
+        # when testing the same live server reload with the selected runtime.
+        command = [env.get('PIMUX_BASH') or 'bash', '-c', prelude + code, 'test', str(SETUP)]
         child_env = {**env, 'EXPECTED_BINARY': str(tools / 'selected-tmux')}
         if real_launcher:
             launcher = tmp_path / '.local/bin/pimux'

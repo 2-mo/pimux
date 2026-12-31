@@ -38,7 +38,7 @@ def sample(name):
     view.preferences.pinned = ["gpu-lab", "studio"]
     view.go_home("gpu-lab")
     sessions = [
-        dict(id=f"${i}", name=title, prefix="C-b",
+        dict(id=f"${i}", name=title, prefix="C-a",
              panes=[[f"@{i}", f"%{i}", 0, 0, window, program, path, False, True]])
         for i, (title, window, program, path) in enumerate(WORK)
     ]

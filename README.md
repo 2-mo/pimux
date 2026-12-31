@@ -39,7 +39,9 @@ Open a new terminal or run `export PATH="$HOME/.local/bin:$PATH"`. See [installa
 | Open `pimux`. Choose this Mac, a favorite or **All servers**. | Run `pimux` to browse, or `pimux -n vision` to start a project. |
 | Press `p` to pin an SSH alias or `a` to [add a server](docs/hosts.md). | Use `/` to find a pane, `d` to preview it and `Enter` to open it. |
 | `Enter` connects. Use `/` to search, `→` to view panes and `g` for resources. | Press `Ctrl-a`, release it, then `g` for the local GPU dashboard. |
-| `Enter` attaches. Detach with the remote tmux binding, commonly `Ctrl-b` then `d`. | `Ctrl-a` then `d` detaches. Run `pimux -n vision` to return. |
+| `Enter` attaches. In a single-pane session, `v` opens a split beside the running task. | Click **detach** or press `Ctrl-a` then `d`. Run `pimux -n vision` to return. |
+
+**Inside a PiMux workspace**, click **Split →** or **Split ↓** on the bottom bar to open a shell in the same directory. Click **Zoom** to work in one pane, then **Back** to restore the layout. These buttons require a PiMux-managed tmux 3.4+ server and mouse reporting. [Keyboard controls](docs/shortcuts.md) also work on tmux 3.2+. Stock remote tmux uses its own bindings, usually `Ctrl-b` then `d` to detach.
 
 Each screen has one selection. `Esc` goes back a level. Press `b` to switch machines at Home or `G` to compare connected GPUs. `Tab` opens local sessions while Home keeps the SSH connections open.
 

@@ -394,6 +394,8 @@ reload_compatible_runtime() (
             # The interactive reload command follows TMUX and visits other runtimes.
             # These launcher helpers retain exactly the command array checked above.
             PIMUX_LAUNCHER="$HOME/.local/bin/pimux"
+            # New splits must survive removal of the temporary source checkout.
+            PIMUX_UI_DIR="$HOME/.config/pimux"
             update_server_language
             update_server_theme
         else

@@ -19,7 +19,7 @@ class Menu:
         self.chosen = None
         self.nodes = nodes if nodes is not None else entries("home" if home else "menu", pinned=pinned)
         self.expanded = {"workspace"}
-        self.selected = "workspace"
+        self.selected = next((node.identity for node in self.nodes if node.parent == "workspace"), "workspace")
         self.offset = 0
         self.page_size = 1
         self.home = home
@@ -120,7 +120,12 @@ class Menu:
         if self.context:
             heading.append("   /   " + self.context, style="#9ca3af")
         heading.no_wrap, heading.overflow = True, "ellipsis"
-        body = [heading, input_field(self.query, self.cursor, width) if self.searching else Text("")]
+        if self.searching:
+            subtitle = input_field(self.query, self.cursor, width)
+        else:
+            subtitle = text(tr("Press an action key or click a row.", "直接按操作键，或点击对应行。"), "#9ca3af")
+            subtitle.truncate(max(1, width), overflow="ellipsis")
+        body = [heading, subtitle]
         if not nodes:
             body.append(text(tr("No matching actions. Edit your search or press Esc.",
                                 "没有匹配的操作。请修改搜索或按 Esc 返回。"), "#8993a7"))

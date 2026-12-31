@@ -3,10 +3,10 @@ class PimuxPreview < Formula
 
   desc "Terminal workspace and remote server manager"
   homepage "https://github.com/2-mo/pimux"
-  url "https://github.com/2-mo/pimux.git", revision: "f771893a48a210984af3fad774faf4785817eddc"
+  url "https://github.com/2-mo/pimux.git", revision: "f25cd6a991a4f59ca7ac43d81dd5f7a8ca830b5e"
   version "1.0.0-beta.2"
   license "Apache-2.0"
-  revision 6
+  revision 7
 
   depends_on "bash"
   depends_on macos: :sequoia
@@ -62,7 +62,7 @@ class PimuxPreview < Formula
     system formula_opt_bin("bash")/"bash", "-c", version_check,
            "pimux-check", libexec/"lib/tmux_compat.bash", formula_opt_bin("tmux")/"tmux"
     (libexec/".pimux-homebrew").write "pimux-preview\n"
-    (libexec/"source-commit").write "f771893a48a210984af3fad774faf4785817eddc" + "\n"
+    (libexec/"source-commit").write "f25cd6a991a4f59ca7ac43d81dd5f7a8ca830b5e" + "\n"
     pkgshare.install "docs", "packaging/homebrew/README.md"
 
     python = formula_opt_bin("python@3.14")/"python3.14"

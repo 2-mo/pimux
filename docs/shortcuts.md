@@ -45,7 +45,7 @@ On Mac, run `pimux`. On Linux, press `b` in the local manager. Use `pimux hosts 
 | `G` | Compare hosts. `g` opens the highlighted host's details. `Enter` selects its sessions. |
 | `b` / `s` | Return Home to switch machines / check the other tmux socket. |
 | `n` | Create a detached session. Press `Enter` again to attach. |
-| `v` / `-` | On a pane, split left/right or top/bottom. |
+| `v` / `-` | Split beside / below. Use the session row if it has only one pane. Otherwise select a pane first. `Enter` attaches to the new pane. |
 | `x` | On a session, review the closure. `y` ends the whole session. `Esc` cancels. |
 
 To detach after entering a remote session, use the **remote tmux prefix** then `d`. Stock tmux usually uses `Ctrl-b`. Use the prefix shown by the picker or check the remote configuration.
@@ -67,7 +67,9 @@ Run `pimux local` on either system. Linux opens here by default.
 | `i` / `t` / `o` / `e` | Local IPs / ports / proxy / environment. |
 | `?` / `q` | Help / return or quit. |
 
-## Inside a local PiMux session
+## Inside a PiMux session
+
+On a PiMux-managed tmux 3.4+ server with mouse reporting, click the bottom row once to split, zoom, list sessions or detach. The same controls work over SSH. If you see stock tmux, use the server’s own bindings.
 
 Press and release `Ctrl-a`, then press one action key. Repeat the prefix for each action.
 

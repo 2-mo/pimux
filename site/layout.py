@@ -117,7 +117,7 @@ def page(t, name, title, description, body):
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(description)}">
 <meta property="og:url" content="{url}">
-<meta property="og:image" content="{ORIGIN}{ASSETS}workspace.png">
+<meta property="og:image" content="{ORIGIN}{ASSETS}{t("workspace.png", "workspace-zh.png")}">
 <meta property="og:image:alt" content="{t("Training, logs and a shell in a PiMux workspace", "PiMux 工作区中的训练、日志和命令行")}">
 <link rel="icon" href="{ASSETS}mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{ASSETS}style.css">
@@ -183,8 +183,8 @@ def demo(t):
                      t("See one host at a time. <kbd>Enter</kbd> attaches to a session. <kbd>→</kbd> shows its panes.",
                        "只看当前服务器的会话。按 <kbd>Enter</kbd> 进入会话，按 <kbd>→</kbd> 查看分屏。")),
         "panes": (t("Panes", "分屏"),
-                  t("Find a command or directory with <kbd>/</kbd>. <kbd>Esc</kbd> goes back one level. <kbd>b</kbd> returns Home.",
-                    "按 <kbd>/</kbd> 搜命令或目录。按 <kbd>Esc</kbd> 返回上一级，按 <kbd>b</kbd> 回首页切换服务器。")),
+                  t("Find a command or directory with <kbd>/</kbd>. Press <kbd>v</kbd> to split beside the selected pane or <kbd>-</kbd> to split below.",
+                    "按 <kbd>/</kbd> 搜命令或目录。选中分屏后，按 <kbd>v</kbd> 左右分屏，按 <kbd>-</kbd> 上下分屏。")),
         "memory": (t("GPU", "显存"),
                    t("Press <kbd>g</kbd> for one host or <kbd>G</kbd> to compare connected servers.",
                      "按 <kbd>g</kbd> 查看单机资源，按 <kbd>G</kbd> 比较已连接的服务器。")),
@@ -277,13 +277,16 @@ def landing(t):
 </section>
 <section class="work">
 <div class="wrap">
-<div class="copy"><p class="tag">{t("Multi-tab workflow", "多终端工作流")}</p>
-<h2>{t("Two tabs.<br>One experiment.", "两个标签页，<br>同一组实验。")}</h2>
-<p>{t("Watch training in one window and read logs in another. Each terminal picks its own window. The programs stay on the host when you detach.",
-    "一个窗口看训练，另一个窗口读日志。每个终端可以独立选择窗口，离开会话后程序继续在服务器上运行。")}</p>
+<div class="copy"><p class="tag">{t("Inside a PiMux session", "进入 PiMux 会话后")}</p>
+<h2>{t("Keep training<br>in sight.", "一边看训练，<br>一边查日志。")}</h2>
+<p>{t("Click Split → in the bottom bar to open a shell beside your run, in the same directory. Keep logs in a second pane or choose a different window in each terminal tab. Detach when you leave. Your programs keep running.",
+    "点底栏的「左右分屏」，直接在训练目录打开一个终端。可以在旁边看日志，也可以在两个终端标签页里分别查看不同窗口。点「离开」，任务继续运行。")}</p>
 <a class="text-link" href="{t.link("research")}">{t("Follow a research workflow", "查看科研工作流")}{icon("arrow")}</a></div>
-<figure><img src="{ASSETS}workspace.png" width="1486" height="678" loading="lazy"
-alt="{t("A PiMux example with a training pane, log viewer and project shell", "PiMux 示例，训练、日志和项目命令行分屏展示")}"></figure>
+<figure><a href="{ASSETS}{t("workspace.png", "workspace-zh.png")}" aria-label="{t("View full-size workspace example", "查看工作区示例原图")}">
+<img src="{ASSETS}{t("workspace.png", "workspace-zh.png")}" width="1413" height="638" loading="lazy"
+alt="{t("A PiMux example with a training pane, log viewer and project shell", "PiMux 示例，训练、日志和项目命令行分屏展示")}"></a>
+<figcaption>{t("Click to enlarge the demo. Actions require a PiMux-managed tmux 3.4+ server and mouse reporting.",
+               "点击可放大示例图。底栏操作需要 PiMux 管理的 tmux 3.4 及以上版本，终端需允许鼠标上报。")}</figcaption></figure>
 </div></section>
 {installer(t)}
 </main>'''

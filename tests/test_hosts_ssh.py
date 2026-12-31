@@ -392,8 +392,14 @@ def test_workspace_actions_stale_targets_and_lost_transport(endpoints):
         experiment = next(s for s in b.refresh()['sessions'] if s['name'] == '实验 一')
         wid, pane, *_ = experiment['panes'][0]
         target = [experiment['id'], wid, pane]
-        b.run('split', instance=second['instance'], target=target, direction='horizontal')
-        assert len(next(s for s in b.refresh()['sessions'] if s['id'] == experiment['id'])['panes']) == 2
+        created = b.run('split', instance=second['instance'], target=target, direction='horizontal', single=True)
+        panes = next(s for s in b.refresh()['sessions'] if s['id'] == experiment['id'])['panes']
+        assert created != pane and {p[1] for p in panes} == {created, pane}
+        assert all(p[0] == wid and p[6] == experiment['panes'][0][6] for p in panes)
+        # A second client cannot replay a stale single-pane shortcut.
+        with pytest.raises(ValueError, match='target changed'):
+            b.run('split', instance=second['instance'], target=target, direction='vertical', single=True)
+        assert next(s for s in b.refresh()['sessions'] if s['id'] == experiment['id'])['panes'] == panes
         assert a.refresh()['sessions'] == first['sessions']
         # A pane from a different session must not be accepted by tmux's target resolution.
         with pytest.raises(ValueError):
@@ -507,6 +513,9 @@ def test_home_remote_dashboard_attaches_detaches_and_confirms_close(endpoints, t
         expect('dashboard-test')
         send(b'\r')
         wait_attached()
+        expect('\x1b[?1049h')
+        # No interposed shell screen between the picker and the SSH PTY.
+        assert b'\x1b[?1049l' not in output
         initial = remote('display-message', '-p', '-t', '=dashboard-test:', '#{pane_pid}')
         send(b'\x02d')
         expect('Fixture beta')
@@ -635,12 +644,15 @@ def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_p
     extra = remote('new-window', '-d', '-t', '$0:', '-n', 'parallel-log', '-P', '-F',
                    '#{window_id}', 'exec sleep 300')
     try:
+        remote('set-option', '-t', '$0', '@pimux_language', 'zh')
         initial = remote('list-panes', '-s', '-t', '$0:', '-F', '#{pane_id}:#{pane_pid}')
         first = attach(b'\r', 1)
         second = attach(b'/parallel-log\r', 2)
         state = remote('list-clients', '-F', '#{session_name} #{window_name} #{@pimux_origin}').splitlines()
         assert any(line.strip() == 'shared work' for line in state), state
         assert any(line.startswith('pimux-ssh-') and line.endswith(' parallel-log $0') for line in state), state
+        assert remote('list-clients', '-f', '#{?@pimux_origin,1,0}', '-F',
+                      '#{@pimux_language} #{@pimux_label}') == 'zh shared'
         os.write(second, b'\x02p')
         wait_for(lambda: remote('list-clients', '-F', '#{window_name}').splitlines() == ['work', 'work'])
         os.write(first, b'\x02n')
@@ -666,6 +678,7 @@ def test_parallel_terminals_choose_remote_windows_independently(endpoints, tmp_p
                 wait_terminal(process, master)
             os.close(master)
             os.close(slave)
+        remote('set-option', '-u', '-t', '$0', '@pimux_language')
         remote('kill-window', '-t', extra)
 
 

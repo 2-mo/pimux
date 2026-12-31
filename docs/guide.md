@@ -42,9 +42,13 @@ pimux --version
 
 `pimux help` or `Ctrl-a /` opens searchable help from the actual bindings. Help, paths and detail views use the same bottom action bar; `q` / Esc returns.
 
-Press `Ctrl-a`, release it, then press the action key. A bright orange badge shows that PiMux is waiting for the next key, alongside common actions. Esc cancels and restores the normal status bar:
+### Split without opening a menu
 
-During normal use, the footer shows the current directory and only `Ctrl-a → d detach`. Pressing `Ctrl-a` reveals new-window, rename and close-pane shortcuts, with shorter labels in narrow terminals. Esc cancels and restores the quiet footer. `Ctrl-a h` opens with Workspace expanded; action keys work directly inside this menu.
+On a PiMux-managed tmux 3.4+ server, click **Split →** or **Split ↓** in the bottom row. A new shell opens beside or below the active pane in the same directory. **Zoom** fills the window with that pane. **Back** restores the layout. **List** opens sessions, **More** opens the full menu and **detach** leaves your programs running.
+
+At 80 columns the first status row shows **SSH** or **Local**, the machine’s short hostname, session and window. PiMux uses the session’s `SSH_CONNECTION` marker to identify an SSH login. The hostname can differ from the SSH alias you chose. At 100 columns the bottom row adds **New** and **GPU**. Narrower terminals keep the split actions and shorten the path. Copy mode has its own controls.
+
+For the keyboard, press and release `Ctrl-a`, then press the action key. The orange badge means PiMux is waiting for that key. `Esc` cancels. Use this path on tmux 3.2–3.3, with `--system`, or when the terminal does not forward mouse clicks. `Ctrl-a h` opens the full menu with the first action selected.
 
 | Key | Action |
 |---|---|

@@ -17,7 +17,7 @@ Choose **All servers** and pin `gpu-lab` and `compute-02` with `p`. Check each d
 
 ## Keep training and logs separate
 
-Pick a session name you will recognize next week, such as `vision-ablation`. Use `n` to create it or `/` to find it. Keep the main process in one window and use another for logs. In a local PiMux workspace, press `Ctrl-a` then `c` for a new window, or `Ctrl-a` then `v` for a side-by-side split. In stock remote tmux, use that server's bindings.
+Pick a name you will recognize next week, such as `vision-ablation`. Use `n` to create it or `/` to find it. To follow a log beside the running job, click **Split →** in the PiMux bottom bar. The new shell opens in the same directory. You can also press `Ctrl-a` then `v` to split, or `Ctrl-a` then `c` for a separate window. A stock tmux server keeps its own bindings.
 
 If your training script writes a log, follow the actual file in a separate pane. Substitute your own run directory.
 

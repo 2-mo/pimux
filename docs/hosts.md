@@ -47,7 +47,13 @@ Press `s` in the session list or on the connected server row. A standard SSH pro
 
 ### Create, split and close
 
-On a connected host, `n` prompts for a session name. `Enter` creates it detached and another `Enter` attaches. Use `v` or `-` on a specific pane for a left/right or top/bottom split. Splitting changes the layout for everyone viewing the window. To close an entire session, select its session row, press `x` and check the host, socket, name and ID before pressing `y`. This ends programs for everyone sharing it. `Esc` cancels.
+On a connected host, press `n`, enter a name and press `Enter`. The new session is ready in the background. Press `Enter` again to attach. On the first creation after a reboot, the standard `pimux` socket uses the account’s installed PiMux theme and language if available. A custom runtime, a running stock server and the `default` socket keep their own configuration.
+
+- **From the picker** click **Split →** or **Split ↓**, or press `v` or `-`. With just one pane, you can do this directly on the session row. With several, use `→` and select a pane first. PiMux highlights the new pane. Press `Enter` to enter it.
+- **While attached** click a split button to start working immediately in the same directory. This requires a PiMux-managed tmux 3.4+ server and mouse reporting. In a PiMux workspace you can also press `Ctrl-a` then `v` or `-`. A stock server keeps its own bindings.
+- **To leave a job running** use **detach** or the server’s prefix followed by `d`. Layout changes are shared with other people viewing the same window.
+
+To close a session, select the session row, press `x` and check the host, socket, name and ID before pressing `y`. This ends the programs for everyone sharing it. `Esc` cancels.
 
 ### Multiple terminals and slow networks
 
