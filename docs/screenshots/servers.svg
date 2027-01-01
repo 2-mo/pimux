@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1016" height="442" viewBox="0 0 1016 442">
-<rect width="1016" height="442" rx="16" fill="#171a22"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1016" height="592" viewBox="0 0 1016 592">
+<rect width="1016" height="592" rx="16" fill="#171a22"/>
 <circle cx="32" cy="28" r="6" fill="#fa7a70"/>
 <circle cx="53" cy="28" r="6" fill="#ebc063"/>
 <circle cx="74" cy="28" r="6" fill="#6bce92"/>
@@ -20,58 +20,76 @@
 <text x="958" y="157" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">Tab</text>
 <text x="38" y="207" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">My</text>
 <text x="68" y="207" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">servers</text>
-<rect x="28" y="214" width="20" height="25" fill="#303b4e"/>
-<text x="28" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">▌</text>
-<rect x="48" y="214" width="20" height="25" fill="#303b4e"/>
-<text x="48" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">★</text>
-<rect x="68" y="214" width="70" height="25" fill="#303b4e"/>
-<text x="68" y="232" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">gpu-lab</text>
-<rect x="138" y="214" width="590" height="25" fill="#303b4e"/>
-<rect x="728" y="214" width="260" height="25" fill="#303b4e"/>
-<text x="728" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">●</text>
-<text x="748" y="232" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">Connected</text>
-<text x="858" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">·</text>
-<text x="888" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">4</text>
-<text x="908" y="232" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">sessions</text>
-<text x="48" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b">★</text>
-<text x="68" y="257" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold">studio</text>
-<text x="728" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">●</text>
-<text x="748" y="257" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">Connected</text>
-<text x="858" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">·</text>
-<text x="888" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">4</text>
-<text x="908" y="257" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">sessions</text>
-<text x="38" y="307" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">Manage</text>
-<text x="108" y="307" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">servers</text>
-<text x="48" y="332" textLength="30" lengthAdjust="spacingAndGlyphs" font-weight="bold">All</text>
-<text x="88" y="332" textLength="70" lengthAdjust="spacingAndGlyphs" font-weight="bold">servers</text>
-<text x="178" y="332" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">6</text>
-<text x="888" y="332" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">6</text>
-<text x="908" y="332" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">from</text>
-<text x="958" y="332" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
-<text x="48" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">+</text>
-<text x="68" y="357" textLength="30" lengthAdjust="spacingAndGlyphs" font-weight="bold">Add</text>
-<text x="108" y="357" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold">server</text>
-<text x="758" y="357" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">Address</text>
-<text x="838" y="357" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">or</text>
-<text x="868" y="357" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">user@host</text>
-<text x="978" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">a</text>
-<text x="28" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">g</text>
-<text x="48" y="382" textLength="90" lengthAdjust="spacingAndGlyphs">resources</text>
-<text x="158" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">d</text>
-<text x="178" y="382" textLength="100" lengthAdjust="spacingAndGlyphs">disconnect</text>
-<text x="298" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">G</text>
-<text x="318" y="382" textLength="70" lengthAdjust="spacingAndGlyphs">compare</text>
-<text x="398" y="382" textLength="70" lengthAdjust="spacingAndGlyphs">servers</text>
-<text x="28" y="407" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">↑↓</text>
-<text x="58" y="407" textLength="60" lengthAdjust="spacingAndGlyphs">choose</text>
-<text x="138" y="407" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">Enter</text>
-<text x="198" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">open</text>
-<text x="258" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">/</text>
-<text x="278" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">find</text>
-<text x="338" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">a</text>
-<text x="358" y="407" textLength="30" lengthAdjust="spacingAndGlyphs">add</text>
-<text x="408" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">:</text>
-<text x="428" y="407" textLength="70" lengthAdjust="spacingAndGlyphs">actions</text>
-<text x="518" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">q</text>
-<text x="538" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">quit</text>
+<path d="M33.0 239V231.5Q33.0 226.5 38.0 226.5H978.0Q983.0 226.5 983.0 231.5V239" fill="none" stroke="#63c5f8" stroke-width="1.5"/>
+<rect x="28" y="239" width="20" height="25" fill="#303b4e"/>
+<text x="28" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">▌</text>
+<rect x="48" y="239" width="20" height="25" fill="#303b4e"/>
+<text x="48" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b" font-weight="bold">★</text>
+<rect x="68" y="239" width="70" height="25" fill="#303b4e"/>
+<text x="68" y="257" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">gpu-lab</text>
+<rect x="138" y="239" width="720" height="25" fill="#303b4e"/>
+<rect x="858" y="239" width="110" height="25" fill="#303b4e"/>
+<text x="858" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e" font-weight="bold">●</text>
+<text x="878" y="257" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e" font-weight="bold">Connected</text>
+<rect x="968" y="239" width="20" height="25" fill="#303b4e"/>
+<path d="M983.0 239v25" stroke="#63c5f8" stroke-width="1.5"/>
+<path d="M33.0 264v25" stroke="#63c5f8" stroke-width="1.5"/>
+<text x="68" y="282" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
+<text x="108" y="282" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">config</text>
+<text x="188" y="282" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">·</text>
+<text x="218" y="282" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">researcher</text>
+<text x="868" y="282" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">4</text>
+<text x="888" y="282" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">sessions</text>
+<path d="M983.0 264v25" stroke="#63c5f8" stroke-width="1.5"/>
+<path d="M33.0 289V296.5Q33.0 301.5 38.0 301.5H978.0Q983.0 301.5 983.0 296.5V289" fill="none" stroke="#63c5f8" stroke-width="1.5"/>
+<path d="M33.0 339V331.5Q33.0 326.5 38.0 326.5H978.0Q983.0 326.5 983.0 331.5V339" fill="none" stroke="#454957" stroke-width="1.5"/>
+<path d="M33.0 339v25" stroke="#454957" stroke-width="1.5"/>
+<text x="48" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b">★</text>
+<text x="68" y="357" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold">studio</text>
+<text x="858" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">●</text>
+<text x="878" y="357" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">Connected</text>
+<path d="M983.0 339v25" stroke="#454957" stroke-width="1.5"/>
+<path d="M33.0 364v25" stroke="#454957" stroke-width="1.5"/>
+<text x="68" y="382" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
+<text x="108" y="382" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">config</text>
+<text x="188" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">·</text>
+<text x="218" y="382" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">researcher</text>
+<text x="878" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">1</text>
+<text x="898" y="382" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">session</text>
+<path d="M983.0 364v25" stroke="#454957" stroke-width="1.5"/>
+<path d="M33.0 389V396.5Q33.0 401.5 38.0 401.5H978.0Q983.0 401.5 983.0 396.5V389" fill="none" stroke="#454957" stroke-width="1.5"/>
+<text x="38" y="432" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">Manage</text>
+<text x="108" y="432" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">servers</text>
+<text x="48" y="457" textLength="30" lengthAdjust="spacingAndGlyphs" font-weight="bold">All</text>
+<text x="88" y="457" textLength="70" lengthAdjust="spacingAndGlyphs" font-weight="bold">servers</text>
+<text x="178" y="457" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">6</text>
+<text x="888" y="457" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">6</text>
+<text x="908" y="457" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">from</text>
+<text x="958" y="457" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
+<text x="48" y="482" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">+</text>
+<text x="68" y="482" textLength="30" lengthAdjust="spacingAndGlyphs" font-weight="bold">Add</text>
+<text x="108" y="482" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold">server</text>
+<text x="758" y="482" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">Address</text>
+<text x="838" y="482" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">or</text>
+<text x="868" y="482" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">user@host</text>
+<text x="978" y="482" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">a</text>
+<text x="28" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">g</text>
+<text x="48" y="532" textLength="90" lengthAdjust="spacingAndGlyphs">resources</text>
+<text x="158" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">d</text>
+<text x="178" y="532" textLength="100" lengthAdjust="spacingAndGlyphs">disconnect</text>
+<text x="298" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">G</text>
+<text x="318" y="532" textLength="70" lengthAdjust="spacingAndGlyphs">compare</text>
+<text x="398" y="532" textLength="70" lengthAdjust="spacingAndGlyphs">servers</text>
+<text x="28" y="557" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">↑↓</text>
+<text x="58" y="557" textLength="60" lengthAdjust="spacingAndGlyphs">choose</text>
+<text x="138" y="557" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">Enter</text>
+<text x="198" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">open</text>
+<text x="258" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">/</text>
+<text x="278" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">find</text>
+<text x="338" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">a</text>
+<text x="358" y="557" textLength="30" lengthAdjust="spacingAndGlyphs">add</text>
+<text x="408" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">:</text>
+<text x="428" y="557" textLength="70" lengthAdjust="spacingAndGlyphs">actions</text>
+<text x="518" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">q</text>
+<text x="538" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">quit</text>
 </g></svg>

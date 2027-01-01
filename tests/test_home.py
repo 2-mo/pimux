@@ -41,6 +41,110 @@ def tree():
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
+def test_home_cards_distinguish_focus_connection_and_source_without_probes(tmp_path, monkeypatch, language):
+    monkeypatch.setenv('PIMUX_LANGUAGE', language)
+    monkeypatch.setattr('workspaces_ui.probe', lambda *args: pytest.fail('unexpected TCP probe'))
+    addresses = [profile(n, tmp_path / 'config') for n in ('gpu', 'studio', 'manual', 'spare')]
+    addresses[2] = dict(host_id='manual', name='compute', address='node.example', user='student',
+                        jump='gateway', socket='pimux', timeout=5, port=22, node_id=None)
+    view = Dashboard(addresses, [], home=True)
+    try:
+        a, b, c, hidden = view.links
+        view.preferences.pinned = [a, b]
+        view.preferences.hidden = [hidden]
+        view.trees = {a: tree(), b: dict(tree(), sessions=tree()['sessions'][:1])}
+        view.latencies[b] = ('ok', 12, 1)
+        view.go_home(c)
+        lines = screen(view)
+        assert view.visible_hosts == [a, b, c] and not view.pending and not view.jobs
+        assert sum('╭' in line for line in lines) == 3
+        assert sum('●' in line for line in lines) == 2
+        assert '○' in next(line for line in lines if '▌' in line)
+        assert 'compute' in next(line for line in lines if '▌' in line)
+        one = next(line for line in lines if '12 ms' in line)
+        assert ('1 session ' if language == 'en' else '1 个会话') in one
+        assert ('SSH config' if language == 'en' else 'SSH 自动识别') in one
+        assert 'remote-user' in one
+        manual = next(line for line in lines if 'gateway' in line)
+        assert ('Manual' if language == 'en' else '手动添加') in manual
+        assert 'training' not in str(lines)
+        assert all(any(hit[3] == key for hit in view.hits) for key in (':local', ':all', ':add', ':hidden'))
+        for key in (a, b, c):
+            assert sum(hit[3] == key for hit in view.hits) == 4
+        for width, height in ((38, 24), (80, 15), (43, 24), (80, 24)):
+            lines = screen(view, width, height)
+            assert ('╭' in str(lines)) == (width >= 43 and height == 24)
+            assert view.place == c and sum('▌' in line for line in lines) == 1
+        assert not click(view, lines, '12 ms')
+        assert view.in_sessions and view.selected == (b, '$2', '', '')
+        keys(view, 'KEY_LEFT')
+        view.errors[c] = 'Access refused'
+        assert click(view, screen(view), 'gateway')
+        assert view.pending == ('connect', (c, '', '', ''), None)
+        assert not view.jobs and not view.probe_job
+    finally:
+        view.close()
+
+
+def test_session_cards_keep_program_path_and_selection_across_resize_search_and_click(tmp_path):
+    view = Dashboard([profile('lab', tmp_path / 'config')], [], home=True)
+    try:
+        hid, = view.links
+        data = tree()
+        data['sessions'][1]['panes'][0][6] = '/data/' + '目录/' * 50 + '训练-run'
+        view.deliver_tree(hid, data)
+        view.select_session(hid)
+        lines = screen(view, 48, 20)
+        path_row, = [y for y, line in enumerate(lines) if '训练-run' in line]
+        assert '…' in lines[path_row] and 'python' in lines[path_row]
+        assert 'training' in lines[path_row - 1] and '2 panes' in lines[path_row - 1]
+        assert not view.click((14, path_row - 2)) and not view.pending
+        assert not view.click((2, path_row - 1)) and view.in_panes
+        assert view.selected == (hid, '$5', '@2', '%4')
+        assert '┃' not in str(screen(view))
+        keys(view, 'KEY_LEFT')
+        target = (hid, '$5', '', '')
+        keys(view, '/', *'run')
+        assert '┃' not in str(screen(view))
+        keys(view, 'KEY_ESCAPE')
+        for w, h in ((38, 9), (80, 13), (80, 24)):
+            displayed = screen(view, w, h)
+            assert view.selected == target and 'training' in next(line for line in displayed if '▌' in line)
+            assert ('┃' in str(displayed)) == (h == 24)
+        assert click(view, displayed, '训练-run') and view.pending == ('attach', target, data['instance'])
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize('directory', [False, True])
+def test_long_lists_stay_dense_and_old_card_clicks_do_not_cross_a_restart(tmp_path, directory):
+    view = Dashboard([profile(f'lab-{n}', tmp_path / 'config') for n in range(4)], [], home=True)
+    try:
+        hid = next(iter(view.links))
+        view.preferences.pinned = list(view.links)
+        data = tree()
+        data['sessions'] += [dict(data['sessions'][0], id=f'$1{n}', name=f'run-{n}') for n in range(12)]
+        view.deliver_tree(hid, data)
+        view.go_home(hid)
+        assert '╭' not in str(screen(view))
+        if directory:
+            view.browse()
+            assert '╭' not in str(screen(view))
+        keys(view, 'KEY_ENTER', 'KEY_END')
+        lines = screen(view)
+        assert '┃' not in str(lines) and 'evaluation' in str(lines) and 'run-11' in str(lines)
+        keys(view, 'KEY_HOME')
+        view.deliver_tree(hid, tree())
+        lines = screen(view)
+        assert '┃' in str(lines) and view.selected[1] == '$2'
+        view.deliver_tree(hid, dict(tree(), instance=['c' * 36, 42, 73]))
+        assert not click(view, lines, 'training')
+        assert not view.in_sessions and not view.pending
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize('language', ['en', 'zh'])
 def test_home_separates_detected_aliases_pins_and_hidden_servers(tmp_path, monkeypatch, language):
     from workspace_connection import Workspace
     monkeypatch.setenv('PIMUX_LANGUAGE', language)

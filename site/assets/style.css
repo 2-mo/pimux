@@ -97,7 +97,7 @@ h1 {font-size: clamp(50px, 6.3vw, 92px); letter-spacing: -.047em; word-spacing: 
 .chrome i:nth-child(3) {background: #71c68e}
 .chrome span {position: absolute; left: 50%; transform: translateX(-50%); font: 14px var(--mono)}
 .chrome small {margin-left: auto; font: 12px var(--mono); color: #a0a8bc}
-.demo picture img {width: 100%; aspect-ratio: 96 / 35}
+.demo picture img {width: 100%; aspect-ratio: 96 / 50}
 .demo .capture {position: relative; container-type: inline-size}
 /* A single reserved title cell, as in the terminal. There is no idle loop. */
 @media screen and (prefers-reduced-motion: no-preference) {
@@ -337,7 +337,7 @@ body:has(dialog[open]) {overflow: hidden}
   .demo .tabs {margin-bottom: 13px; justify-content: space-between}
   .preview {margin-top: 30px; padding-bottom: 37px}
   .demo figcaption {font-size: 13px; margin-top: 21px; padding: 0 6px}
-  .demo picture img {aspect-ratio: 43 / 40}
+  .demo picture img {aspect-ratio: 43 / 50}
   .demo.enhanced .cue::before {font-size: 3.8cqw; line-height: 5.8cqw}
   .demo .tab {font-size: 13px; padding: 8px; min-height: 42px}
   .demo .tab .icon {display: none}

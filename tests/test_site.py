@@ -94,6 +94,7 @@ def test_page_links_assets_and_search_targets(website):
         assert any("ProxyJump" in row["text"] for row in entries)
         assert any("pimux ls --json" in row["text"] for row in entries)
         assert any("pimux motion off" in row["text"] for row in entries)
+        assert any(("会话卡片" if code == "zh" else "session card") in row["title"] for row in entries)
         links += [(prefix, row["url"]) for row in entries]
     for source, href in links:
         parsed = urlsplit(urljoin(ORIGIN + source, href))
@@ -126,13 +127,22 @@ def test_landing_installers_and_real_dashboard_previews(website):
             assert "main/install-macos.sh" in text and "main/install.sh" in text
             assert "bash install-pimux.sh --main" in text
         for match in re.findall(r"\]\(([^):]+)\)", readme.read_text()):
-            assert (readme.parent / match).is_file(), match
+            target = urlsplit(match)
+            path = readme.parent / target.path
+            assert path.is_file(), match
+            if target.fragment:
+                assert unquote(target.fragment) in pages[BASE + prefix + "docs/" + path.name.split(".")[0] + "/"].anchors
         for width in ("wide", "small"):
             for view, content in (("servers", "studio"), ("sessions", "evaluation"), ("panes", "tail"),
                                   ("memory", "A100"), ("route", "gateway.example.com")):
                 svg = output / f"assets/{language}-{view}-{width}.svg"
                 text = "".join(ET.parse(svg).getroot().itertext())
                 assert content in text and str(Path.home()) not in text
+                if view == "servers":
+                    assert text.count("●") == 2 and text.count("▌") == 1
+                    assert "researcher" in text
+                if view == "sessions":
+                    assert "/workspace/metrics" in text
                 if view in ("sessions", "panes"):
                     assert "studio" not in text and text.count("▌") == 1
                     assert "Ctrl-a" in text  # Same PiMux workspace as the training example.

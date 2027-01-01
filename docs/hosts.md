@@ -29,6 +29,8 @@ After disconnecting a manual entry, press `e` to edit or `x` then `y` to remove 
 
 Pins, open connections and the last successful server come first. PiMux fills the remaining places from the saved inventory, usually showing one to three servers. Deliberate pins and active connections always remain available. At launch, PiMux highlights the previous selection and waits for `Enter`. A bar `▌` and a highlighted row mark your selection. A star `★` marks a pin and a dot `●` marks an open connection.
 
+At 80×24, Home shows one to three favorites as stacked cards. The second line shows where an entry came from, such as **SSH config** or **Manual**. Connected cards also show the account and session count. `○ Not connected` means this picker has no connection to that host. The server may still be online. Moving the cursor starts no SSH connections or latency checks.
+
 ## Find a running experiment
 
 A remote Linux account needs Python 3.10+ and a stable `/etc/machine-id`. Session work also requires tmux 3.2+ and permission to allocate a PTY. For resources alone, tmux is optional.
@@ -40,6 +42,12 @@ A remote Linux account needs Python 3.10+ and a stable `/etc/machine-id`. Sessio
 5. In the picker, `←` or `Esc` goes back one level. Press `b` to switch machines at Home. `Tab` opens local sessions and `b` returns Home with SSH connections intact. Press `d` on a server to disconnect it. Press `q` on Home to exit and close this picker’s connections.
 
 Press `:` or `Ctrl-P` to search actions such as `gpu`, `jump` or `跳板`.
+
+### Identify a project by its session card
+
+When two sessions both show `python`, check the working directory on the second line. It shows the program and path from the active pane. Long paths keep the project name at the end. Press `Enter` or click the name or path to attach. Click `▸` on the left or press `→` to choose a pane first. Clicks require terminal mouse reporting.
+
+At 80×24, up to five sessions appear as cards. PiMux switches to single rows for longer lists, smaller windows and search. Resizing keeps the same session selected. Press `i` for details.
 
 ### Can't see your sessions?
 

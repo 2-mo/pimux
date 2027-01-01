@@ -8,7 +8,7 @@ from rich.text import Text
 from gpu_ui import MUTED_STYLE, TITLE_STYLE, screen, tr
 from hosts import safe_text
 from server_list import host_key
-from workspace_view import ACCENT, FOCUS, SUCCESS, WARN, fit, hints, latency_text, pair
+from workspace_view import ACCENT, CARD_WIDTH, FOCUS, SUCCESS, WARN, card, fit, hints, latency_text, pair
 
 
 def source(host):
@@ -58,28 +58,58 @@ def highlighted(left, right, width, active):
     return result
 
 
-def server_line(view, hid, width, *, home=False):
+def server_name(view, hid):
     host = view.links[hid].host
-    pinned = hid in view.preferences.pinned
     name = Text('')
-    if pinned:
+    if hid in view.preferences.pinned:
         name.append('★ ', style=WARN)
-    name.append(safe_text(host['name']), style='bold')
+    return name.append(safe_text(host['name']), style='bold')
+
+
+def session_count(view, hid):
+    count = len(view.trees[hid]['sessions'])
+    return tr('1 session' if count == 1 else f'{count} sessions', f'{count} 个会话')
+
+
+def server_card(view, hid, width):
+    host = view.links[hid].host
+    detail = Text(source(host), style=MUTED_STYLE)
+    meta = Text()
     if hid in view.trees:
         state = Text('● ' + tr('Connected', '已连接'), style=SUCCESS)
-        count = len(view.trees[hid]['sessions'])
+        meta = Text(session_count(view, hid), style=MUTED_STYLE)
+        identity = view.trees[hid].get('identity')
+        if identity:
+            detail.append('  ·  ' + safe_text(identity[1]))
+    else:
+        state = (Text('! ' + tr('Disconnected', '未连接'), style='red') if hid in view.errors else
+                 Text('○ ' + tr('Not connected', '未连接'), style=MUTED_STYLE))
+        if host.get('jump'):
+            detail.append('  ·  ' + tr('via ', '经 ') + safe_text(host['jump']))
+        if hid == view.preferences.recent:
+            meta = Text(tr('Recent', '最近使用'), style=MUTED_STYLE)
+    latency = latency_text(view, hid)
+    if latency:
+        meta.append(('  ·  ' if meta else '') + latency, style=MUTED_STYLE)
+    return card(server_name(view, hid), state, detail, meta, width, view.place == hid, framed=True)
+
+
+def server_line(view, hid, width, *, home=False):
+    host = view.links[hid].host
+    if hid in view.trees:
+        state = Text('● ' + tr('Connected', '已连接'), style=SUCCESS)
         if width >= 55:
-            state.append('  ·  ' + str(count) + tr(' sessions', ' 个会话'))
+            state.append('  ·  ' + session_count(view, hid))
     elif hid in view.errors:
         state = Text('! ' + tr('Disconnected', '未连接'), style='red')
-    elif home and hid == view.preferences.recent and not pinned:
+    elif home and hid == view.preferences.recent and hid not in view.preferences.pinned:
         state = Text(tr('Recent', '最近使用'), style=MUTED_STYLE)
     else:
         state = Text(source(host), style=MUTED_STYLE)
     latency = latency_text(view, hid)
     if latency:
         state.append('  ' + latency, style=MUTED_STYLE)
-    return highlighted(name, state, width, view.selected == host_key(hid))
+    return highlighted(server_name(view, hid), state, width, view.selected == host_key(hid))
 
 
 def render_home(view, width, height):
@@ -88,7 +118,11 @@ def render_home(view, width, height):
     links = visible(view)
     found = sum('ssh_config' in link.host for link in links.values())
     saved = favorites(view)
-    compact = height < 12 + max(1, len(saved)) + int(':hidden' in keys)
+    # Reserve local, management, and footer rows first. Never put a destination
+    # below the fold just to show a frame. The bottom border doubles as a gap.
+    reserved = 12 + int(':hidden' in keys)
+    compact = height < reserved + max(1, len(saved))
+    cards = width >= CARD_WIDTH and 0 < len(saved) <= 3 and height >= reserved - 1 + len(saved) * 4
     title = Text('  PiMux  /  ' + tr('Home', '首页'), style=TITLE_STYLE)
     nav = hints([('L', tr('中文', 'English')), ('?', tr('help', '帮助'))], width - title.cell_len - 2)
     top = [pair(title, nav, width)]
@@ -100,8 +134,8 @@ def render_home(view, width, height):
         lines.append((key, highlighted(Text(label, style='bold'), Text(detail, style=MUTED_STYLE),
                                        width, view.place == key)))
 
-    def group(label):
-        if not compact:
+    def group(label, *, gap=True):
+        if not compact and gap:
             lines.append((None, Text('')))
         lines.append((None, Text(' ' + label, style=ACCENT)))
 
@@ -109,12 +143,15 @@ def render_home(view, width, height):
     row(':local', local, tr('Local sessions  Tab', '本机会话  Tab'))
     group(tr('My servers', '常用服务器'))
     for hid in saved:
-        lines.append((hid, server_line(view, hid, width, home=True)))
+        if cards:
+            lines.extend((hid, line) for line in server_card(view, hid, width))
+        else:
+            lines.append((hid, server_line(view, hid, width, home=True)))
     if not saved:
         note = (tr('Press p on a server to pin it here.', '在服务器列表按 p，把常用的几台固定在这里。')
                 if links else tr('No servers yet. Add one below.', '还没有服务器。从下方添加第一台。'))
         lines.append((None, Text('  ' + note, style=MUTED_STYLE)))
-    group(tr('Manage servers', '添加与管理'))
+    group(tr('Manage servers', '添加与管理'), gap=not cards)
     detected = tr(f'{found} from SSH', f'SSH 自动识别 {found} 个')
     if not links:
         detected = tr('No SSH aliases', '未识别到 SSH 别名')
@@ -135,7 +172,7 @@ def render_home(view, width, height):
     for key, line in lines[view.home_offset:view.home_offset + budget]:
         if key:
             view.hits.append((len(top), 0, width, key))
-            if key in view.links:
+            if key in view.links and (not view.visible_hosts or key != view.visible_hosts[-1]):
                 view.visible_hosts.append(key)
         top.append(fit(line, width))
 

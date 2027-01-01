@@ -442,6 +442,9 @@ class Dashboard:
         self.query, self.query_cursor = '', 0
 
     def select_server(self, hid, *, remember=True):
+        # Invalidate old session hits before returning to the server list.
+        # A restarted tmux can immediately reuse every previous numeric ID.
+        self.hits = []
         if remember and self.in_sessions and self.selected[1]:
             self.last_session[self.selected[0]] = self.selected
         self.end_search()
@@ -453,6 +456,7 @@ class Dashboard:
         self.panel = None
 
     def select_session(self, hid):
+        self.hits = []
         self.end_search()
         sessions = self.trees[hid]['sessions']
         self.empty_host = None if sessions else hid
