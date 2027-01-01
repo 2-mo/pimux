@@ -47,7 +47,7 @@ On Home, `●` marks connected servers and `▌` marks your selection. [Session 
 
 `Esc` goes back a level. Press `b` to switch machines at Home or `G` to compare connected GPUs. `Tab` opens local sessions while Home keeps the SSH connections open.
 
-The title shows when SSH is connecting or reading sessions. Press `M` at Home to toggle motion. `pimux motion off` keeps the status text and disables animation.
+Waiting for a server? Watch the [connection timeline](docs/networking.md#read-the-connection-timeline) or press `i` after login to see where the time went. Press `M` at Home to toggle motion. `pimux motion off` keeps text feedback and the timing details.
 
 Use `pimux local` or `pimux hosts manage --home` on either platform. Set your default with `pimux home local`, `pimux home servers` or `pimux home auto`. Change language with `pimux language zh` or `pimux language en`.
 

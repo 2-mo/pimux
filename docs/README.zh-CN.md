@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/2-mo/pimux/main/install.sh -o insta
 
 按 `Esc` 逐层返回，`b` 回首页切换机器，`G` 对比已连接机器的显存。按 `Tab` 打开本机会话时，首页会保留 SSH 连接。
 
-连接时，标题会提示当前正在建立 SSH 连接还是读取会话。首页按 `M` 可开关动效。运行 `pimux motion off` 后仍会显示文字进度。
+连接慢时，看[连接时间线](networking.zh-CN.md#读懂连接时间线)就能知道正在等哪一步。连上后按 `i` 可以回看。首页按 `M` 可开关动效。运行 `pimux motion off` 后仍有文字进度和耗时详情。
 
 两端均可用 `pimux local` 或 `pimux hosts manage --home` 指定入口。用 `pimux home local`、`pimux home servers` 或 `pimux home auto` 设置首页。按 `L` 切换服务器页语言，或运行 `pimux language zh`、`pimux language en`。
 

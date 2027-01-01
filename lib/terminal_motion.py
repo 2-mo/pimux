@@ -132,12 +132,13 @@ class Indicator:
 class Progress:
     """Keep the selected row visible while SSH owns the foreground."""
     def __init__(self, console, mode, host, action, hint, *, backdrop=None, next_action=None,
-                 delay=0, hint_rows=2):
+                 delay=0, hint_rows=2, timing=None):
         self.console, self.host = console, host
         self.backdrop, self.hint = backdrop, hint
         self.action, self.next_action = action, next_action
         self.moving = enabled(console, mode)
-        self.start = time.monotonic()
+        self.timing = timing
+        self.start = timing.start if timing else time.monotonic()
         self.due = self.start + (delay or STEP)
         self.paused = False
         self.waiting = bool(delay)
@@ -157,11 +158,35 @@ class Progress:
             with self.console.capture() as content:
                 self.console.print(self.backdrop(*size), width=size.width, end='')
             self.body = '\n'.join(content.get().split('\n')[1:size.height - 2])
+        if self.timing:
+            rows = self.body.split('\n')
+            focus = next((i for i, row in enumerate(rows, 2) if '▌' in row), 1)
+            # Preserve the entire selected card, including its bottom edge.
+            if focus < len(rows) and '╰' in rows[focus]:
+                focus += 2
+            self.chart_row = min(max(2, size.height - 1), focus + 1)
+            self.chart = {}
         tip = Text('  ' + self.hint, style='#9ca3af')
         tip.truncate(max(1, size.width - 1))
         self.footer = encode(self.console, tip)
 
-    def paint(self, line, *, full=False, replace_hints=False):
+    def waterfall(self, now):
+        width = self.size.width - 1
+        room = self.size.height - self.chart_row
+        if width < 18 or room < 1 or now - self.start < .3:
+            return ''
+        gap = int(room >= 5)
+        lines = self.timing.lines(width, now=now, limit=room - gap)
+        changes = []
+        for row in range(self.chart_row, self.size.height):
+            index = row - self.chart_row - gap
+            line = encode(self.console, lines[index]) if 0 <= index < len(lines) else ''
+            if self.chart.get(row) != line:
+                changes.append(f'\033[{row};1H\033[2K' + line)
+                self.chart[row] = line
+        return '\0337' + ''.join(changes) + '\0338' if changes else ''
+
+    def paint(self, line, *, full=False, replace_hints=False, now=None):
         if not self.console.is_terminal or self.console.is_dumb_terminal:
             self.console.print(self.line(0))
             return
@@ -172,6 +197,10 @@ class Progress:
             # Confirmations take one extra row. Keep the selection in place.
             row = self.size.height - self.hint_rows + 1
             output += f'\0337\033[{row};1H\033[J' + self.footer + '\0338'
+        if self.timing and self.moving and now is not None:
+            if full:
+                self.chart.clear()
+            output += self.waterfall(now)
         self.console.file.write(output)
         self.console.file.flush()
 
@@ -198,6 +227,8 @@ class Progress:
 
     def __call__(self, root, *, connected=False):
         now = time.monotonic()
+        if self.timing:
+            self.timing.observe(root, now, connected=connected)
         changed = bool(connected and self.next_action)
         if not changed and (self.paused or now < self.due or (not self.moving and not self.waiting)):
             return
@@ -220,12 +251,14 @@ class Progress:
             fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                self.paint(line, full=restore, replace_hints=first)
+                self.paint(line, full=restore, replace_hints=first, now=now)
             finally:
                 os.close(fd)
         except BlockingIOError:
             # Leave the prompt alone until the verified session-read phase.
             self.paused = True
+            if self.timing:
+                self.timing.prompt = True
         except OSError:
             self.moving = False
 

@@ -54,6 +54,10 @@ def terminal_state(tty):
         finally: os.close(descriptor)
 
 
+def hop_launcher():
+    return [sys.executable, '-I', '-S', str(Path(__file__).with_name('ssh_hop.py'))]
+
+
 @contextlib.contextmanager
 def connection(host, tty=None, key_only=None, *, restore_terminal=True, workspace=False):
     hosts.validate_host(host)
@@ -77,8 +81,7 @@ def connection(host, tty=None, key_only=None, *, restore_terminal=True, workspac
         elif key_only:
             selected['identity_file'] = str(key_only)
         wrapper = root / 'ssh'
-        helper = Path(__file__).with_name('ssh_hop.py')
-        wrapper.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' -I -S ' + shlex.quote(str(helper)) + ' "$@"\n')
+        wrapper.write_text('#!/bin/sh\nexec ' + shlex.join(hop_launcher()) + ' "$@"\n')
         wrapper.chmod(0o700)
         env = {**os.environ, 'PIMUX_SSH_LOG_DIR':directory, 'PIMUX_SSH_WRAPPER':str(wrapper), 'PIMUX_SSH_DEPTH':'0', 'PIMUX_INTERACTIVE_AUTH':'0'}
         # Clear inherited policy inputs before setting this connection's values.

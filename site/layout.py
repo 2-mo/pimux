@@ -189,8 +189,8 @@ def demo(t):
                    t("Press <kbd>g</kbd> for one host or <kbd>G</kbd> to compare connected servers.",
                      "按 <kbd>g</kbd> 查看单机资源，按 <kbd>G</kbd> 比较已连接的服务器。")),
         "route": (t("SSH", "跳板"),
-                  t("Press <kbd>i</kbd> to check jump hosts, first-hop Tailscale status and forwards.",
-                    "按 <kbd>i</kbd> 查看跳板、第一跳的 Tailscale 状态和转发配置。")),
+                  t("Press <kbd>i</kbd> to see which step took longest, then check the jump host and Tailscale status.",
+                    "按 <kbd>i</kbd> 看哪一步最慢，同时核对跳板和 Tailscale 状态。")),
     }
     controls, panels = [], []
     for key, (title, caption) in steps.items():
@@ -250,9 +250,9 @@ def landing(t):
         ("hosts", t("Start with your machines", "把常用机器放在首页"),
          t("Choose this Mac or a favorite server. PiMux reads existing SSH aliases locally. You can also add an address and jump host in the terminal. Linux opens local sessions first.",
            "在 Mac 上选本机或常用服务器。PiMux 自动读取本地 SSH 别名，也能在终端里手动添加地址和跳板机。Linux 默认打开本机会话。")),
-        ("networking", t("Follow the SSH path", "看清每一跳"),
-         t("Check the gateway, target account and Tailscale status before logging in. See which port forwards need a separate tunnel.",
-           "登录前核对跳板、目标账号和 Tailscale 状态，看看哪些端口转发需要独立隧道。")),
+        ("networking", t("See where SSH spends time", "看清连接慢在哪一步"),
+         t("Check the gateway and Tailscale path before login. Watch the timing bars as SSH connects and the session list loads.",
+           "登录前先看跳板和 Tailscale 路径。连接时，时间条会显示 SSH 和读取会话分别用了多久。")),
         ("research", t("Check the next GPU", "比较各台机器的空闲显存"),
          t("Compare free memory on connected machines. Open a single host to inspect each GPU, then enter the selected session without losing your place.",
            "先看已连接机器的空闲显存，再展开单机查看每张卡。选好后从资源页直接进入会话。")),

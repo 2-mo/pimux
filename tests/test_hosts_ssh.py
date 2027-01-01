@@ -354,6 +354,35 @@ def test_unreachable_listener_is_bounded_and_keeps_the_healthy_snapshot(endpoint
     assert rows[1]['status'] in {'ssh_error', 'timeout'} and rows[1]['snapshot'] is None
 
 
+def test_list_requests_reuse_a_single_verified_channel(endpoints, monkeypatch):
+    manifest, _, docker = endpoints
+    workspace = Workspace(manifest['hosts'][1])
+    try:
+        before = workspace.open()
+        master = workspace.process
+        assert len(master.args[-1]) < 512 and master.args[-1].endswith('--lists')
+        assert workspace.lists.source
+        monkeypatch.setattr(workspace, '_command', lambda *a, **k: pytest.fail('extra SSH channel'))
+        for _ in range(5):
+            assert workspace.refresh() == before
+        assert not workspace.lists.source
+        assert workspace.switch_socket()['instance'] is None
+        assert workspace.switch_socket() == before
+        assert workspace.process is master and master.poll() is None
+        # A live list is required. A cached tree must not pass this test.
+        docker('exec', manifest['containers']['beta'], 'runuser', '-u', 'fixture', '--',
+               'tmux', '-L', 'pimux', 'rename-session', '-t', '=shared', 'renamed')
+        try:
+            assert workspace.refresh()['sessions'][0]['name'] == 'renamed'
+        finally:
+            docker('exec', manifest['containers']['beta'], 'runuser', '-u', 'fixture', '--',
+                   'tmux', '-L', 'pimux', 'rename-session', '-t', '=renamed', 'shared')
+        assert workspace.refresh() == before
+    finally:
+        workspace.close()
+    assert master.poll() is not None and master.stdin.closed and master.stdout.closed
+
+
 def test_workspace_keeps_its_verified_connection_through_a_short_stall(endpoints):
     """Freeze a disposable server long enough to miss several one-second probes."""
     manifest, _, docker = endpoints
@@ -762,6 +791,11 @@ def test_manual_server_first_key_local_roundtrip_and_changed_key(endpoints, tmp_
         saved = known.read_bytes()
         alive = masters()
         assert alive
+        # The timeline is synchronous. Wait for the independent local ssh -G
+        # preview to exit before comparing the remaining SSH processes.
+        see(b'i', 'Connection details', 'Timing', 'Read sessions', 'Tailscale')
+        see(b'i', 'SSH  /', 'Sessions', 'shared')
+        assert masters() == alive and known.read_bytes() == saved
         see(b'\t', 'Session manager', 'Local')
         assert masters() == alive
         see(b'b', 'Home', 'Connected')

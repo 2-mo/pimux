@@ -61,6 +61,22 @@ Status fields vary by client version. Unknown readings stay unknown. PiMux does 
 
 **OpenSSH over a tailnet** keeps server-side OpenSSH authentication. **Tailscale SSH** uses tailnet login policy and may require a separate approval. An authorized_keys entry cannot grant that policy access. PiMux refuses key enrollment on detected policy sessions and unknown login modes. Ask your administrator which login method applies.
 
+## Read the connection timeline
+
+Press `Enter` on a server. If you are still waiting after about 300 ms, timing bars appear below the selected row. `›` follows the current step. The list opens as soon as it is ready, including during an animation. A short terminal shows just the latest steps. `Ctrl-C` cancels the attempt.
+
+Press `i` in the session list or on that server to review the last attempt. You can also click **Timing** above the sessions. In this view `›` marks the longest step. The bars share a clock starting at zero. **SSH** ends when PiMux verifies the SSH connection. **Total** includes reading and checking the first session list. For example, if SSH took 940 ms and the total was 1.16 s, the list took 220 ms.
+
+| Longest step | What to check |
+| --- | --- |
+| Local prep | The picker, SSH config, key selection and client startup run locally. This can include name resolution. |
+| TCP connect or SSH greeting | Check the destination port and the first hop. A quick TCP connection can still leave you waiting for the SSH server to reply. |
+| Jump + greeting | Includes the jump chain through the target’s first SSH response. Check the configured path above and Tailscale on the first hop. One bar cannot tell which gateway delayed the connection. |
+| Key exchange or Login | Both can involve several round trips. Waiting at a host key or password prompt counts toward the elapsed time. |
+| Read sessions | SSH is ready. Check remote shell startup, Python, tmux and server load. Try `r` in the session list to compare a refresh on the same connection. |
+
+PiMux estimates boundaries from events the local OpenSSH client already reports. Closely spaced events can share an interval. Unrecognized events fall back to an SSH interval. A failed or cancelled attempt shows only what was observed. Timing adds no network probes. PiMux keeps one timeline per server in this picker’s memory, with no credentials or raw log text. Reconnecting replaces it. Press `i` again or `Esc` to go back.
+
 ## Check latency when needed
 
 On the server row, press `t` to time a direct TCP connection to the configured SSH endpoint. This contacts the selected endpoint without authenticating. It skips jump routes. `pimux hosts manage --latency` opts into timing visible direct hosts. Results are cached locally for five minutes per host and configuration. Changing an included SSH file invalidates the previous timing on the next request. Measurements are spaced at least two seconds apart across terminals. This measures a TCP connection, excluding DNS and authentication. It cannot predict application delay.

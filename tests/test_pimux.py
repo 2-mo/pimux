@@ -186,9 +186,10 @@ def test_install_exposes_short_command_and_preserves_user_settings(tmp_path):
     assert os.access(home / '.local/bin/pimux', os.X_OK)
     config = home / '.config/pimux'
     assert (config / 'macos.py').read_bytes() == (SOURCE / 'lib/macos.py').read_bytes()
+    assert os.access(config / 'ssh-hop', os.X_OK)
     for module in ('theme.py', 'terminal_motion.py', 'hosts.py', 'host_snapshot.py', 'session_index.py', 'ssh_route.py',
-                   'home_ui.py', 'saved_servers.py', 'server_editor.py', 'server_list.py', 'workspace_view.py',
-                   'host_latency.py', 'ssh_discovery.py', 'ssh_hop.py', 'access_preview.py', 'access_setup.py',
+                   'home_ui.py', 'saved_servers.py', 'server_editor.py', 'server_list.py', 'workspace_view.py', 'connection_timing.py',
+                   'host_latency.py', 'ssh_discovery.py', 'ssh-hop', 'ssh_hop.py', 'access_preview.py', 'access_setup.py',
                    'access_agent.py', 'access_identity.py', 'access_transport.py', 'ssh_askpass.py'):
         assert (config / module).read_bytes() == (SOURCE / 'lib' / module).read_bytes()
     theme = config / 'tmux.conf'

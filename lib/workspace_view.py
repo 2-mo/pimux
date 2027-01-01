@@ -9,6 +9,7 @@ from rich.cells import cell_len
 from rich.text import Text
 
 from gpu_ui import MUTED_STYLE, TITLE_STYLE, input_field, key_hints, screen, tr
+from connection_timing import duration
 from hosts import safe_text
 
 FOCUS = 'bold #d8dce4 on #303b4e'
@@ -148,7 +149,7 @@ def dashboard_actions(view):
         add('g', 'gpu', 'GPU and memory on this server', '查看此服务器的显存和内存', 'resources')
         if view.trees:
             add('G', 'compare', 'Compare GPU memory on connected hosts', '比较已连接服务器的空闲显存', 'resources')
-        add('i', 'route', 'SSH details, ProxyJump and Tailscale', '连接详情、跳板与 Tailscale', 'network')
+        add('i', 'route', 'SSH details, timing, ProxyJump and Tailscale', '连接详情、耗时、跳板与 Tailscale', 'network')
         if not view.in_sessions:
             if not connected:
                 if 'jump' in view.links[hid].host:
@@ -205,7 +206,7 @@ def help_lines():
             ('p', tr('Pin a server to Home or unpin it', '收藏到首页或取消收藏')),
             ('r', tr('Reload SSH aliases and refresh the current connection', '重新读取 SSH 别名，刷新当前连接的会话')),
             ('t', tr('Measure TCP time on request. Jump hosts are skipped.', '按需测量 TCP 延迟。经跳板机的连接会跳过。')),
-            ('i', tr('SSH hops, Tailscale and configured forwards', '查看 SSH 跳板、Tailscale 与端口转发配置')),
+            ('i', tr('Connection timing, SSH hops, Tailscale and forwards', '查看连接耗时、SSH 跳板、Tailscale 与端口转发')),
             ('G', tr('Compare memory on connected servers only', '比较已连接服务器的可用内存与显存')),
             ('s', tr('Switch between the configured and native tmux socket', '切换当前配置与原生 tmux 套接字')),
             ('d', tr('Disconnect SSH and keep remote programs running', '断开 SSH，保留远端程序')),
@@ -218,6 +219,7 @@ def help_lines():
             ('Enter', tr('Attach to the selected session or pane', '进入选中的会话或分屏')),
             ('→  ←', tr('View one session’s panes or go back one level', '查看选中会话的分屏，或返回上一级')),
             ('g', tr('Resources. Refresh with r or return with g', '查看资源，按 r 刷新，按 g 返回')),
+            ('i', tr('Last connection timing and route. Press i again to return.', '查看上次连接耗时与线路，再按 i 返回。')),
             ('n', tr('Create a named session', '新建会话')),
             ('v  -', tr('Split a single-pane session or the selected pane', '直接拆分单分屏会话，或拆分选中的分屏')),
             ('x', tr('Close a session and its programs after confirmation', '确认后关闭会话及其中的程序')),
@@ -303,7 +305,7 @@ def route_lines(view):
     return lines
 
 
-def detail_lines(view, hid):
+def detail_lines(view, hid, width):
     host = view.links[hid].host
     lines = [Text(location(host)), Text('ID  ' + hid + '  ·  socket  ' + view.links[hid].tmux_socket)]
     if hid in view.trees:
@@ -315,6 +317,9 @@ def detail_lines(view, hid):
             if session:
                 lines += [Text(''), Text(session['id'] + '  ' + safe_text(session['name']), style=ACCENT),
                           Text((f'{pane[0]}  {pane[1]}  ·  ' if pane else '') + selection_detail(pane))]
+    timing = view.links[hid].timing
+    if timing and timing.end is not None:
+        lines += [Text(''), *timing.lines(width)]
     lines += [Text(''), *route_lines(view)]
     if hid in view.latencies:
         minutes = max(0, int((time.time() - view.latencies[hid][2]) / 60))
@@ -500,7 +505,7 @@ def panel(view, width, height):
         hid = view.selected[0]
         title += '   /   ' + safe_text(view.links[hid].host['name'])
         if view.panel == 'details':
-            lines = detail_lines(view, hid)
+            lines = detail_lines(view, hid, width)
             pairs.insert(0, ('r', tr('refresh', '刷新')))
         else:
             lines = resource_lines(view, hid, width)
@@ -578,6 +583,15 @@ def render_dashboard(view, width, height):
         if height >= 10:
             body.append(Text(''))
         if height >= 5:
+            if view.in_sessions and not view.in_panes:
+                timing = view.links[hid].timing
+                if timing and timing.end is not None:
+                    item = Text('i ', style=WARN).append(tr('Timing ', '连接耗时 ') + duration(timing.end - timing.start),
+                                                        style=MUTED_STYLE)
+                    left = heading.cell_len + 3
+                    if left + item.cell_len + 2 + count.cell_len <= width:
+                        heading.append('   ').append_text(item)
+                        view.hits.append((len(body), left, heading.cell_len, ':timing'))
             body.append(pair(heading, count, width))
     view.page = max(1, height - len(body) - (3 if view.prompt else 2))
     attr = 'session_offset' if view.in_sessions else 'host_offset'

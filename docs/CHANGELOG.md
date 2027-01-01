@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show live SSH timing below the selected server. Press `i` or click **Timing** to review the last attempt, including the first session read. Keep timing available with motion off.
+- Start the SSH policy helper directly and reuse the verified connection’s original channel for subsequent session lists. Discard cancelled replies before reading a fresh list. Keep edits and attachment on separate channels.
+
 - Show favorite servers as cards with the connection state, source, account and session count. Short session lists show the active program and working directory. Keep compact rows for search, long lists and small terminals.
 - Discard old mouse targets when leaving a remote session list, including after a tmux restart that reuses session IDs.
 

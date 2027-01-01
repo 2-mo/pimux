@@ -287,8 +287,30 @@ def respond(request):
     return result
 
 
+def list_requests(source, output):
+    """The master's original channel only reads lists, one reply per request."""
+    while True:
+        line = source.readline(4097)
+        if not line:
+            return
+        if len(line) > 4096 or not line.endswith(b'\n'):
+            raise ValueError('Invalid list request')
+        nonce, socket, identity = json.loads(line)
+        if not re.fullmatch('[0-9a-f]{32}', nonce):
+            raise ValueError('Invalid list request ID')
+        try:
+            tree = perform(dict(operation='list', socket=socket, identity=identity))
+            reply = [nonce, tree, None]
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            reply = [nonce, None, str(error)[-500:]]
+        print(json.dumps(reply, ensure_ascii=True, separators=(',', ':')), file=output, flush=True)
+
+
 if __name__ == '__main__':
     try:
-        print(json.dumps(respond(json.loads(sys.argv[1])), ensure_ascii=True))
+        if sys.argv[1:] == ['--lists']:
+            list_requests(sys.stdin.buffer, sys.stdout)
+        else:
+            print(json.dumps(respond(json.loads(sys.argv[1])), ensure_ascii=True))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
