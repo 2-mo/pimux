@@ -5,6 +5,7 @@ import sys
 import time
 
 from rich.console import Group
+from rich.cells import cell_len
 from rich.text import Text
 
 from gpu_ui import MUTED_STYLE, TITLE_STYLE, input_field, key_hints, screen, tr
@@ -15,6 +16,8 @@ ACCENT = 'bold #63c5f8'
 SUCCESS = '#9ccf9e'
 WARN = '#e5a35b'
 SNAPSHOT_TTL = 60
+# At 43 cells the short source, account and session count fit side by side.
+CARD_WIDTH = 43
 
 
 def fit(text, width, *, pad=False):
@@ -61,9 +64,46 @@ def latency_text(view, hid):
             'proxy': tr('proxy', '经代理')}.get(status, '—')
 
 
+def card(title, badge, detail, meta, width, active, *, framed):
+    """One target with one highlighted title, regardless of the number of lines."""
+    edge = '#63c5f8' if active else '#454957'
+    side = '│' if framed else '┃'
+    head = Text().append(('▌' if active else side) + ' ', style=edge).append_text(title)
+    sub = Text().append(side + '   ', style=edge).append_text(detail)
+    end = ' │' if framed else '  '
+    head = pair(head, badge, width - 2).append(end, style=edge)
+    sub = fit(pair(sub, meta, width - 2), width - 2, pad=framed).append(end, style=edge)
+    if active:
+        head.stylize_before(FOCUS)
+    if not framed:
+        return head, sub
+    rule = '─' * (width - 2)
+    return Text('╭' + rule + '╮', style=edge), head, sub, Text('╰' + rule + '╯', style=edge)
+
+
+def pane_count(number):
+    return tr(f'{number} pane' if number == 1 else f'{number} panes', f'{number} 个分屏')
+
+
+def session_card(view, row, width):
+    detail = fit(Text(row.program), width // 3)
+    if row.directory:
+        # Retain the distinguishing project directory even with a long remote prefix.
+        room = width - 6 - detail.cell_len - 5
+        path = row.directory
+        if cell_len(path) > room:
+            short = fit(Text(path[::-1]), room)
+            path = short.plain[::-1]
+        detail.append('  ·  ' + path, style=MUTED_STYLE)
+    return card(Text(row.title, style='bold'), Text(pane_count(row.pane_count), style=MUTED_STYLE),
+                detail, Text(), width, row.key == view.selected, framed=False)
+
+
 def session_line(view, row, width):
     focused = row.key == view.selected
     label = Text(('▌ ' if focused else '  ') + row.title, style=FOCUS if focused else '')
+    if row.pane_count > 1:
+        label.append('  ·  ' + pane_count(row.pane_count))
     if width >= 34 and row.detail:
         room = max(7, min(width // 3, width - label.cell_len - 2))
         detail = Text(row.detail, style='' if focused else MUTED_STYLE)
@@ -559,9 +599,17 @@ def render_dashboard(view, width, height):
         if not view.in_sessions and not view.editing and view.section != 'hidden' and view.page > 1:
             body.append(fit(Text(tr('  No hosts. Add an address or reload SSH aliases with r.',
                                     '  暂无服务器。手动添加地址，或按 r 重新读取 SSH 别名。'), style=MUTED_STYLE), width))
+    cards = (view.in_sessions and not view.in_panes and not view.editing and width >= CARD_WIDTH and height >= 16
+             and len(rows) <= 5 and 3 * len(rows) <= view.page)
     for row in page:
-        view.hits.append((len(body), 0, width, row.key))
-        body.append(session_line(view, row, width) if view.in_sessions else server_line(view, row.key[0], width))
+        if cards:
+            body.append(Text(''))
+            lines = session_card(view, row, width)
+        else:
+            lines = [session_line(view, row, width) if view.in_sessions else server_line(view, row.key[0], width)]
+        for line in lines:
+            view.hits.append((len(body), 0, width, row.key))
+            body.append(line)
     return screen(Group(*body), footer(view, width, height), width, height, message=feedback(view, width))
 
 

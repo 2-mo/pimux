@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show favorite servers as cards with the connection state, source, account and session count. Short session lists show the active program and working directory. Keep compact rows for search, long lists and small terminals.
+- Discard old mouse targets when leaving a remote session list, including after a tmux restart that reuses session IDs.
+
 - Split, zoom, open sessions or detach from the bottom bar in a PiMux-managed tmux 3.4+ workspace. Show the host alongside the session. Keep the prefix shortcuts on older and shared servers.
 - Split a single-pane session directly in the remote picker. Highlight the new pane and reject stale targets when a second client changes the layout.
 - Keep the installed shell path when upgrading live sessions. Use the installed theme and language when the remote picker creates the first session on a standard PiMux server.

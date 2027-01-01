@@ -43,7 +43,9 @@ Open a new terminal or run `export PATH="$HOME/.local/bin:$PATH"`. See [installa
 
 **Inside a PiMux workspace**, click **Split →** or **Split ↓** on the bottom bar to open a shell in the same directory. Click **Zoom** to work in one pane, then **Back** to restore the layout. These buttons require a PiMux-managed tmux 3.4+ server and mouse reporting. [Keyboard controls](docs/shortcuts.md) also work on tmux 3.2+. Stock remote tmux uses its own bindings, usually `Ctrl-b` then `d` to detach.
 
-Each screen has one selection. `Esc` goes back a level. Press `b` to switch machines at Home or `G` to compare connected GPUs. `Tab` opens local sessions while Home keeps the SSH connections open.
+On Home, `●` marks connected servers and `▌` marks your selection. [Session cards](docs/hosts.md#identify-a-project-by-its-session-card) show the active program and working directory. Longer lists use one row per session.
+
+`Esc` goes back a level. Press `b` to switch machines at Home or `G` to compare connected GPUs. `Tab` opens local sessions while Home keeps the SSH connections open.
 
 The title shows when SSH is connecting or reading sessions. Press `M` at Home to toggle motion. `pimux motion off` keeps the status text and disables animation.
 

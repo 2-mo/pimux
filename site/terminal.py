@@ -45,7 +45,7 @@ def sample(name):
     sessions[0]["panes"].append(["@0", "%4", 0, 1, "train", "tail", "/workspace/vision/logs", False, False])
     for hid in ("gpu-lab", "studio"):
         view.trees[hid] = dict(identity=["a" * 32, "researcher", 1001],
-                               instance=["a" * 36, 123, 456], sessions=sessions)
+                               instance=["a" * 36, 123, 456], sessions=sessions if hid == "gpu-lab" else sessions[-1:])
     if name == "servers":
         return view
     if name == "route":
@@ -100,7 +100,23 @@ def svg(lines, width, height, chrome=False):
             for match in re.finditer(r"\S+", text):
                 label = match.group()
                 dx = cell_len(text[:match.start()]) * cell
-                color = f' fill="{style.color.get_truecolor().hex}"' if style.color else ""
+                ink = style.color.get_truecolor().hex if style.color else "#e2e5ec"
+                # Terminals join box-drawing glyphs across cells. SVG text
+                # metrics vary by font, so trace those strokes on the same grid.
+                if label in ("│", "┃"):
+                    weight = 1.5 if label == "│" else 3
+                    content.append(f'<path d="M{x+dx+cell/2} {y}v{row}" stroke="{ink}" stroke-width="{weight}"/>')
+                    continue
+                if label.startswith(("╭─", "╰─")):
+                    mid, start = y + row / 2, y + (row if label[0] == "╭" else 0)
+                    radius = cell / 2
+                    left, right = x + dx + radius, x + dx + cell_len(label) * cell - radius
+                    turn = radius if start > mid else -radius
+                    d = (f"M{left} {start}V{mid+turn}Q{left} {mid} {left+radius} {mid}"
+                         f"H{right-radius}Q{right} {mid} {right} {mid+turn}V{start}")
+                    content.append(f'<path d="{d}" fill="none" stroke="{ink}" stroke-width="1.5"/>')
+                    continue
+                color = f' fill="{ink}"' if style.color else ""
                 weight = ' font-weight="bold"' if style.bold else ""
                 content.append(f'<text x="{x + dx}" y="{y+18}" textLength="{cell_len(label) * cell}" '
                                f'lengthAdjust="spacingAndGlyphs"{color}{weight}>{escape(label)}</text>')
@@ -121,7 +137,7 @@ def render(assets, language, readme=None):
         for name in SCREENS:
             view = sample(name)
             try:
-                for variant, width, height in (("wide", 96, 14), ("small", 43, 16)):
+                for variant, width, height in (("wide", 96, 20), ("small", 43, 20)):
                     console = ThemeConsole(width=width, height=height, force_terminal=True, theme="dark",
                                            no_color=False, color_system="truecolor", highlight=False)
                     with patch.object(gpu_ui, "console", console):

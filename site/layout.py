@@ -177,11 +177,11 @@ def document(t, name, headings, article):
 def demo(t):
     steps = {
         "servers": (t("Home", "首页"),
-                    t("Choose this Mac or a favorite. Press <kbd>p</kbd> to pin an SSH alias or <kbd>a</kbd> to add a server.",
-                      "选择本机或常用服务器。在全部服务器按 <kbd>p</kbd> 收藏，也可以按 <kbd>a</kbd> 手动添加。")),
+                    t("Choose this Mac or a favorite. A solid dot marks an open connection. Press <kbd>a</kbd> to add a server.",
+                      "选择本机或常用服务器。实心圆点表示已连接，底色标出当前选择。按 <kbd>a</kbd> 手动添加。")),
         "sessions": (t("Sessions", "会话"),
-                     t("See one host at a time. <kbd>Enter</kbd> attaches to a session. <kbd>→</kbd> shows its panes.",
-                       "只看当前服务器的会话。按 <kbd>Enter</kbd> 进入会话，按 <kbd>→</kbd> 查看分屏。")),
+                     t("Find your project by program or directory. Press <kbd>Enter</kbd> to attach or <kbd>→</kbd> to choose a pane.",
+                       "通过程序和目录找到项目。按 <kbd>Enter</kbd> 进入会话，按 <kbd>→</kbd> 选择分屏。")),
         "panes": (t("Panes", "分屏"),
                   t("Find a command or directory with <kbd>/</kbd>. Press <kbd>v</kbd> to split beside the selected pane or <kbd>-</kbd> to split below.",
                     "按 <kbd>/</kbd> 搜命令或目录。选中分屏后，按 <kbd>v</kbd> 左右分屏，按 <kbd>-</kbd> 上下分屏。")),
@@ -204,7 +204,7 @@ def demo(t):
 <div class="chrome"><i></i><i></i><i></i><span>pimux</span><small>{t("Demo", "示例")}</small></div>
 <div class="capture"><picture>
 <source media="(max-width: 700px)" srcset="{files}small.svg">
-<img src="{files}wide.svg" width="960" height="350" alt="PiMux · {title} · gpu-lab" {loading}>
+<img src="{files}wide.svg" width="960" height="500" alt="PiMux · {title} · gpu-lab" {loading}>
 </picture><span class="cue" aria-hidden="true"></span></div></div>
 <figcaption>{caption}</figcaption>
 </figure></div>''')

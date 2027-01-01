@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1016" height="442" viewBox="0 0 1016 442">
-<rect width="1016" height="442" rx="16" fill="#171a22"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1016" height="592" viewBox="0 0 1016 592">
+<rect width="1016" height="592" rx="16" fill="#171a22"/>
 <circle cx="32" cy="28" r="6" fill="#fa7a70"/>
 <circle cx="53" cy="28" r="6" fill="#ebc063"/>
 <circle cx="74" cy="28" r="6" fill="#6bce92"/>
@@ -18,54 +18,72 @@
 <text x="858" y="157" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">本机会话</text>
 <text x="958" y="157" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">Tab</text>
 <text x="38" y="207" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">常用服务器</text>
-<rect x="28" y="214" width="20" height="25" fill="#303b4e"/>
-<text x="28" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">▌</text>
-<rect x="48" y="214" width="20" height="25" fill="#303b4e"/>
-<text x="48" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">★</text>
-<rect x="68" y="214" width="70" height="25" fill="#303b4e"/>
-<text x="68" y="232" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">gpu-lab</text>
-<rect x="138" y="214" width="640" height="25" fill="#303b4e"/>
-<rect x="778" y="214" width="210" height="25" fill="#303b4e"/>
-<text x="778" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">●</text>
-<text x="798" y="232" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">已连接</text>
-<text x="878" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">·</text>
-<text x="908" y="232" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">4</text>
-<text x="928" y="232" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">个会话</text>
-<text x="48" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b">★</text>
-<text x="68" y="257" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold">studio</text>
-<text x="778" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">●</text>
-<text x="798" y="257" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">已连接</text>
-<text x="878" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">·</text>
-<text x="908" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">4</text>
-<text x="928" y="257" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">个会话</text>
-<text x="38" y="307" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">添加与管理</text>
-<text x="48" y="332" textLength="100" lengthAdjust="spacingAndGlyphs" font-weight="bold">全部服务器</text>
-<text x="168" y="332" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">6</text>
-<text x="818" y="332" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
-<text x="858" y="332" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">自动识别</text>
-<text x="948" y="332" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">6</text>
-<text x="968" y="332" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">个</text>
-<text x="48" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">+</text>
-<text x="68" y="357" textLength="140" lengthAdjust="spacingAndGlyphs" font-weight="bold">手动添加服务器</text>
-<text x="798" y="357" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">地址或</text>
-<text x="868" y="357" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">user@host</text>
-<text x="978" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">a</text>
-<text x="28" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">g</text>
-<text x="48" y="382" textLength="40" lengthAdjust="spacingAndGlyphs">资源</text>
-<text x="108" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">d</text>
-<text x="128" y="382" textLength="80" lengthAdjust="spacingAndGlyphs">断开连接</text>
-<text x="228" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">G</text>
-<text x="248" y="382" textLength="80" lengthAdjust="spacingAndGlyphs">多机对比</text>
-<text x="28" y="407" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">↑↓</text>
-<text x="58" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">选择</text>
-<text x="118" y="407" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">Enter</text>
-<text x="178" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">进入</text>
-<text x="238" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">/</text>
-<text x="258" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">查找</text>
-<text x="318" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">a</text>
-<text x="338" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">添加</text>
-<text x="398" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">:</text>
-<text x="418" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">操作</text>
-<text x="478" y="407" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">q</text>
-<text x="498" y="407" textLength="40" lengthAdjust="spacingAndGlyphs">退出</text>
+<path d="M33.0 239V231.5Q33.0 226.5 38.0 226.5H978.0Q983.0 226.5 983.0 231.5V239" fill="none" stroke="#63c5f8" stroke-width="1.5"/>
+<rect x="28" y="239" width="20" height="25" fill="#303b4e"/>
+<text x="28" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">▌</text>
+<rect x="48" y="239" width="20" height="25" fill="#303b4e"/>
+<text x="48" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b" font-weight="bold">★</text>
+<rect x="68" y="239" width="70" height="25" fill="#303b4e"/>
+<text x="68" y="257" textLength="70" lengthAdjust="spacingAndGlyphs" fill="#d8dce4" font-weight="bold">gpu-lab</text>
+<rect x="138" y="239" width="750" height="25" fill="#303b4e"/>
+<rect x="888" y="239" width="80" height="25" fill="#303b4e"/>
+<text x="888" y="257" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e" font-weight="bold">●</text>
+<text x="908" y="257" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e" font-weight="bold">已连接</text>
+<rect x="968" y="239" width="20" height="25" fill="#303b4e"/>
+<path d="M983.0 239v25" stroke="#63c5f8" stroke-width="1.5"/>
+<path d="M33.0 264v25" stroke="#63c5f8" stroke-width="1.5"/>
+<text x="68" y="282" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
+<text x="108" y="282" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">自动识别</text>
+<text x="208" y="282" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">·</text>
+<text x="238" y="282" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">researcher</text>
+<text x="888" y="282" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">4</text>
+<text x="908" y="282" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">个会话</text>
+<path d="M983.0 264v25" stroke="#63c5f8" stroke-width="1.5"/>
+<path d="M33.0 289V296.5Q33.0 301.5 38.0 301.5H978.0Q983.0 301.5 983.0 296.5V289" fill="none" stroke="#63c5f8" stroke-width="1.5"/>
+<path d="M33.0 339V331.5Q33.0 326.5 38.0 326.5H978.0Q983.0 326.5 983.0 331.5V339" fill="none" stroke="#454957" stroke-width="1.5"/>
+<path d="M33.0 339v25" stroke="#454957" stroke-width="1.5"/>
+<text x="48" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#e5a35b">★</text>
+<text x="68" y="357" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold">studio</text>
+<text x="888" y="357" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">●</text>
+<text x="908" y="357" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ccf9e">已连接</text>
+<path d="M983.0 339v25" stroke="#454957" stroke-width="1.5"/>
+<path d="M33.0 364v25" stroke="#454957" stroke-width="1.5"/>
+<text x="68" y="382" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
+<text x="108" y="382" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">自动识别</text>
+<text x="208" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">·</text>
+<text x="238" y="382" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">researcher</text>
+<text x="888" y="382" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">1</text>
+<text x="908" y="382" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">个会话</text>
+<path d="M983.0 364v25" stroke="#454957" stroke-width="1.5"/>
+<path d="M33.0 389V396.5Q33.0 401.5 38.0 401.5H978.0Q983.0 401.5 983.0 396.5V389" fill="none" stroke="#454957" stroke-width="1.5"/>
+<text x="38" y="432" textLength="100" lengthAdjust="spacingAndGlyphs" fill="#63c5f8" font-weight="bold">添加与管理</text>
+<text x="48" y="457" textLength="100" lengthAdjust="spacingAndGlyphs" font-weight="bold">全部服务器</text>
+<text x="168" y="457" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">6</text>
+<text x="818" y="457" textLength="30" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">SSH</text>
+<text x="858" y="457" textLength="80" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">自动识别</text>
+<text x="948" y="457" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">6</text>
+<text x="968" y="457" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">个</text>
+<text x="48" y="482" textLength="10" lengthAdjust="spacingAndGlyphs" font-weight="bold">+</text>
+<text x="68" y="482" textLength="140" lengthAdjust="spacingAndGlyphs" font-weight="bold">手动添加服务器</text>
+<text x="798" y="482" textLength="60" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">地址或</text>
+<text x="868" y="482" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">user@host</text>
+<text x="978" y="482" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#9ca3af">a</text>
+<text x="28" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">g</text>
+<text x="48" y="532" textLength="40" lengthAdjust="spacingAndGlyphs">资源</text>
+<text x="108" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">d</text>
+<text x="128" y="532" textLength="80" lengthAdjust="spacingAndGlyphs">断开连接</text>
+<text x="228" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">G</text>
+<text x="248" y="532" textLength="80" lengthAdjust="spacingAndGlyphs">多机对比</text>
+<text x="28" y="557" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">↑↓</text>
+<text x="58" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">选择</text>
+<text x="118" y="557" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">Enter</text>
+<text x="178" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">进入</text>
+<text x="238" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">/</text>
+<text x="258" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">查找</text>
+<text x="318" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">a</text>
+<text x="338" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">添加</text>
+<text x="398" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">:</text>
+<text x="418" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">操作</text>
+<text x="478" y="557" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">q</text>
+<text x="498" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">退出</text>
 </g></svg>

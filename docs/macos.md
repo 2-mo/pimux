@@ -11,7 +11,9 @@ Open PiMux in your usual terminal. Your terminal app still controls tabs, fonts,
 3. `Enter` attaches immediately. `→` lets you choose a pane first. `g` shows resources for this machine. In a single-pane session, use `v` or `-` right on the session row, then `Enter` to open the new split. Once inside, click a [PiMux split button](shortcuts.md) if shown. To leave programs running, click **detach** or use the displayed prefix then `d`.
 4. In the picker, `Esc` goes back one level on every screen size. Press `b` for Home. Connect another host and press `G` to compare free memory. Use a second terminal tab for simultaneous input.
 
-PiMux highlights the last successful host at startup and waits for you to connect. Press `i` to review [SSH jumps, Tailscale and forwards](networking.md). Press `s` on the connected server or session list to check another tmux socket.
+PiMux highlights the last successful host at startup and waits for you to connect. On a card, `●` means connected and `▌` marks your selection. Once connected, [use working directories to tell sessions apart](hosts.md#identify-a-project-by-its-session-card).
+
+Press `i` to review [SSH jumps, Tailscale and forwards](networking.md). Press `s` on the connected server or session list to check another tmux socket.
 
 ## While connecting
 

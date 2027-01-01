@@ -76,6 +76,9 @@ class Row:
     key: tuple
     title: str
     detail: str = ''
+    pane_count: int = 0
+    program: str = ''
+    directory: str = ''
 
 
 def server_rows(links, pinned, query):
@@ -95,15 +98,15 @@ def server_rows(links, pinned, query):
     return rows
 
 
-def pane_summary(pane):
+def work_row(key, title, pane, pane_count=0):
     if len(pane) < 9:
-        return ''
+        return Row(key, title, pane_count=pane_count)
     window, program, path, dead, _ = pane[4:]
-    program = (tr('exited', '已退出') if dead else program) or '—'
-    # Keep the project visible even on a narrow terminal. The full path is in details.
-    project = Path(path).name or path
-    parts = dict.fromkeys(part for part in (program, project or window) if part)
-    return '  ·  '.join(safe_text(part) for part in parts)
+    program = safe_text((tr('exited', '已退出') if dead else program) or '—')
+    project = safe_text(Path(path).name or path or window)
+    summary = program + ('  ·  ' + project if project and project != program else '')
+    # Cards use the active pane's path. Compact and search rows keep the basename.
+    return Row(key, title, summary, pane_count, program, safe_text(path) if pane_count else '')
 
 
 def session_rows(hid, tree, pane_session, query):
@@ -120,9 +123,7 @@ def session_rows(hid, tree, pane_session, query):
             needs = [word for word in terms if word not in head]
         if not pane_session and not needs:
             active = next((pane for pane in panes if len(pane) > 8 and pane[8]), panes[0] if panes else [])
-            count = len(panes)
-            suffix = '  ·  ' + str(count) + tr(' panes', ' 个分屏') if count > 1 else ''
-            rows.append(Row((hid, sid, '', ''), '▸ ' + safe_text(name) + suffix, pane_summary(active)))
+            rows.append(work_row((hid, sid, '', ''), '▸ ' + safe_text(name), active, len(panes)))
             continue
         for entry in panes:
             wid, pane, wi, pi = entry[:4]
@@ -132,5 +133,5 @@ def session_rows(hid, tree, pane_session, query):
                     continue
             prefix = safe_text(name) + '  /  ' if not pane_session else ''
             location = tr('Window', '窗口') + f' {wi} · ' + tr('Pane', '分屏') + f' {pi}'
-            rows.append(Row((hid, sid, wid, pane), prefix + location, pane_summary(entry)))
+            rows.append(work_row((hid, sid, wid, pane), prefix + location, entry))
     return rows
