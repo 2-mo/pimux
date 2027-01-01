@@ -94,8 +94,8 @@ install_files() (
         tmux_compat.bash
         runtime.bash host_runtime.py hosts.py host_snapshot.py workspace_connection.py remote_workspace.py
         workspaces_ui.py server_list.py home_ui.py server_editor.py saved_servers.py
-        host_latency.py workspace_view.py ssh_route.py ssh_discovery.py
-        ssh_hop.py access_preview.py access_setup.py access_agent.py access_identity.py access_transport.py
+        host_latency.py workspace_view.py connection_timing.py ssh_route.py ssh_discovery.py
+        ssh-hop ssh_hop.py access_preview.py access_setup.py access_agent.py access_identity.py access_transport.py
         ssh_askpass.py ui.bash manager.bash manager_ui.py session_index.py navigation.py
         menu_ui.py layout_ui.py gpu.bash gpu.py gpu_ui.py theme.py terminal_motion.py
         inspect_ui.py macos.py ports.py disk.py network.py window_details.py
@@ -119,7 +119,11 @@ install_files() (
     install_asset "$source_dir/config/starship.toml" "$config_dir/starship.toml" 644
     install_asset "$source_dir/scripts/uninstall.sh" "$config_dir/uninstall.sh" 644
     for file in "${modules[@]}"; do
-        install_asset "$source_dir/lib/$file" "$config_dir/$file" 644
+        if [[ $file == ssh-hop ]]; then
+            install_asset "$source_dir/lib/$file" "$config_dir/$file" 755
+        else
+            install_asset "$source_dir/lib/$file" "$config_dir/$file" 644
+        fi
     done
     local shell_config
     shell_config=$(mktemp)

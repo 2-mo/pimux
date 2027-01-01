@@ -531,3 +531,131 @@ def test_motion_follows_the_visible_layer_and_can_be_disabled_in_place(tmp_path,
         assert 'PIMUX_MOTION=off' in view.message and motion.path().read_text() == 'on\n'
     finally:
         view.close()
+
+
+@pytest.mark.parametrize('language', ['en', 'zh'])
+def test_connection_timing_is_proportional_private_and_fits_small_screens(tmp_path, monkeypatch, language):
+    from connection_timing import Timeline
+    monkeypatch.setenv('PIMUX_LANGUAGE', language)
+    chart = Timeline(40.)
+    log = tmp_path / 'hop-0.log'
+    chart.observe(tmp_path, 40.01)
+    for now, message in (
+            (.05, b'debug1: Connecting t'),
+            (.1, b'o private-alias [secret-ip] port 22.\r\n'),
+            (.3, b'debug1: Connection established.\r\n'),
+            (.6, b'debug1: Remote protocol version 2.0, remote software version secret-version\n'),
+            (1., b'debug1: SSH2_MSG_NEWKEYS received\r\n'),
+            (1.3, b'debug1: Offering public key: private-path\n\x1b[2J\n'),
+            (1.4, b'debug1: Connecting to a second time\n')):
+        with log.open('ab') as stream:
+            stream.write(message)
+        chart.observe(tmp_path, 40 + now)
+    chart.observe(tmp_path, 41.8, connected=True)
+    assert chart.offset == log.stat().st_size
+    log.write_bytes(b'debug1: Connecting to a forwarded port\n')
+    chart.observe(tmp_path, 42.)
+    chart.finish(42.5, 'ok')
+    assert chart.steps == [('prepare', 40.), ('tcp', 40.1), ('banner', 40.3), ('kex', 40.6),
+                           ('auth', 41.), ('sessions', 41.8)]
+    assert 'private' not in repr(vars(chart)) and 'secret' not in repr(vars(chart))
+    for width in (10, 21, 32, 43, 80, 132):
+        lines = chart.lines(width)
+        assert all(line.cell_len <= width and '\x1b' not in line.plain for line in lines)
+        assert sum(line.plain.startswith('›') for line in lines) == 1
+        if width >= 43:
+            assert 'SSH 1.80 s' in lines[0].plain and lines[0].plain.endswith('2.50 s')
+            bars = [line.plain for line in lines if '━' in line.plain]
+            starts = [cell_len(line[:line.index('━')]) for line in bars]
+            assert len(bars) == 6 and starts == sorted(starts)
+            assert max(bars, key=lambda line: line.count('━')).startswith('›')
+            assert bars[-1].endswith('700 ms') and bars[4].endswith('800 ms')
+    assert ('Read sessions' if language == 'en' else '读取会话') in bars[-1]
+
+
+def test_proxy_timing_groups_hops_and_falls_back_on_missing_events(tmp_path):
+    from connection_timing import Timeline
+    log = tmp_path / 'hop-0.log'
+    chart = Timeline(0.)
+    log.write_bytes(b'debug1: Setting implicit ProxyCommand from ProxyJump: private\n'
+                    b'debug1: Executing proxy command: ssh jump\n')
+    (tmp_path / 'hop-1.log').write_bytes(b'debug1: Connecting to other\n')
+    chart.observe(tmp_path, .1)
+    with log.open('ab') as out:
+        out.write(b'debug1: Connection established.\ndebug1: Remote protocol version 2.0\n')
+    chart.observe(tmp_path, 1.)
+    with log.open('ab') as out:
+        out.write(b'debug1: SSH2_MSG_NEWKEYS received\n')
+    chart.observe(tmp_path, 1.2)
+    chart.observe(tmp_path, 1.5, connected=True)
+    chart.finish(2., 'ok')
+    assert [key for key, _ in chart.steps] == ['prepare', 'jump', 'kex', 'auth', 'sessions']
+    assert not any('TCP' in line.plain for line in chart.lines(70))
+    log.unlink()
+    log.symlink_to(tmp_path / 'hop-1.log')
+    chart = Timeline(0.)
+    chart.observe(tmp_path, .2)
+    chart.observe(tmp_path, .7, connected=True)
+    assert chart.steps == [('ssh', 0.), ('sessions', .7)] and chart.offset == 0
+    log.unlink()
+    log.write_bytes(b'debug1: Connecting to host\n')
+    chart = Timeline(0.)
+    chart.observe(tmp_path, .1)
+    chart.observe(tmp_path, .4, connected=True)
+    assert chart.steps == [('prepare', 0.), ('ssh', .1), ('sessions', .4)]
+    chart = Timeline(0.)
+    chart.observe(tmp_path, .2, connected=True)
+    assert chart.steps == [('ssh', 0.), ('sessions', .2)]
+    chart = Timeline(0.)
+    chart.finish(0., 'cancelled')
+    assert all(line.cell_len <= 18 for line in chart.lines(18))
+
+
+@pytest.mark.parametrize('outcome', ['ok', 'failed', 'cancelled'])
+def test_timing_is_bound_to_the_server_and_click_returns_to_same_session(tmp_path, monkeypatch, outcome):
+    import io
+    monkeypatch.setenv('PIMUX_LANGUAGE', 'en')
+    monkeypatch.setattr('workspaces_ui.console', Console(width=80, height=24, file=io.StringIO()))
+    monkeypatch.setattr('workspaces_ui.probe', lambda *args: pytest.fail('unexpected TCP probe'))
+    monkeypatch.setattr('ssh_route.preview', lambda *args: None)
+    view = Dashboard([profile(n, tmp_path / 'config') for n in ('one', 'two')], [], home=True)
+    a, b = view.links
+    view.preferences.pinned = [a, b]
+    calls = []
+
+    def attempt(tty, *, progress):
+        calls.append(tty)
+        if outcome == 'failed':
+            raise ValueError('Authentication refused')
+        if outcome == 'cancelled':
+            raise KeyboardInterrupt
+        progress(tmp_path, connected=True)
+        return tree()
+
+    try:
+        monkeypatch.setattr(view.links[a], 'open', attempt)
+        view.go_home(a)
+        assert view.on_key('KEY_ENTER')
+        view.execute('/fake-tty')
+        chart = view.links[a].timing
+        assert chart.result == outcome and view.links[b].timing is None
+        target = view.selected
+        lines = screen(view)
+        if outcome == 'ok':
+            assert view.in_sessions and 'Timing' in str(lines)
+            assert not click(view, lines, 'Timing', x=14)
+        else:
+            assert not view.in_sessions
+            keys(view, 'i')
+        assert view.panel == 'details'
+        details = '\n'.join(screen(view))
+        assert 'Timing' in details
+        assert {'ok': 'Read sessions', 'failed': 'Failed', 'cancelled': 'Cancelled'}[outcome] in details
+        keys(view, 'i')
+        assert view.panel is None and view.selected == target
+        view.go_home(b)
+        keys(view, 'i')
+        assert 'Timing' not in str(screen(view))
+        assert calls == ['/fake-tty']
+    finally:
+        view.close()

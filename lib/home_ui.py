@@ -75,7 +75,10 @@ def server_card(view, hid, width):
     host = view.links[hid].host
     detail = Text(source(host), style=MUTED_STYLE)
     meta = Text()
-    if hid in view.trees:
+    timing = view.links[hid].timing
+    if timing and timing.end is None:
+        state = Text('◌ SSH', style=ACCENT)
+    elif hid in view.trees:
         state = Text('● ' + tr('Connected', '已连接'), style=SUCCESS)
         meta = Text(session_count(view, hid), style=MUTED_STYLE)
         identity = view.trees[hid].get('identity')
@@ -96,7 +99,10 @@ def server_card(view, hid, width):
 
 def server_line(view, hid, width, *, home=False):
     host = view.links[hid].host
-    if hid in view.trees:
+    timing = view.links[hid].timing
+    if timing and timing.end is None:
+        state = Text('◌ SSH', style=ACCENT)
+    elif hid in view.trees:
         state = Text('● ' + tr('Connected', '已连接'), style=SUCCESS)
         if width >= 55:
             state.append('  ·  ' + session_count(view, hid))
@@ -199,6 +205,8 @@ def render_home(view, width, height):
             keys = [('g', tr('resources', '资源')), ('d', tr('disconnect', '断开连接'))]
             if len(view.trees) > 1:
                 keys.append(('G', tr('compare servers', '多机对比')))
+            if view.links[hid].timing:
+                keys.append(('i', tr('timing', '耗时')))
             status = hints(keys, width)
         else:
             keys = [('p', tr('unpin', '取消收藏') if hid in view.preferences.pinned else tr('pin', '收藏'))]

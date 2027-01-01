@@ -1119,3 +1119,115 @@ def test_action_search_without_servers_cannot_trigger_a_connection(tmp_path):
         assert view.on_key('KEY_ENTER') and view.pending[0] == 'local'
     finally:
         view.close()
+
+
+def test_list_channel_only_reads_and_binds_every_reply(monkeypatch):
+    import io
+    import remote_workspace
+    calls = []
+
+    def fake(request):
+        calls.append(request)
+        if request['socket'] == 'default':
+            raise ValueError('tmux restarted')
+        return dict(sessions=['one\ntwo'])
+
+    monkeypatch.setattr(remote_workspace, 'perform', fake)
+    requests = [['a' * 32, 'pimux', None], ['b' * 32, 'default', ['host', 'user', 12]]]
+    stream = io.BytesIO(b''.join(json.dumps(r).encode() + b'\n' for r in requests))
+    output = io.StringIO()
+    remote_workspace.list_requests(stream, output)
+    assert [json.loads(s) for s in output.getvalue().splitlines()] == [
+        ['a' * 32, {'sessions': ['one\ntwo']}, None], ['b' * 32, None, 'tmux restarted']]
+    assert calls == [dict(operation='list', socket=s, identity=i) for _, s, i in requests]
+    for invalid in (b'{"operation":"create"}\n', b'[]', b'a' * 4096 + b'\n', b'["bad","foo",null]\n'):
+        with pytest.raises(ValueError):
+            remote_workspace.list_requests(io.BytesIO(invalid), output)
+    assert len(calls) == 2
+
+
+def test_cancelled_read_cannot_supply_a_new_socket_or_a_new_refresh():
+    from threading import Event
+    from workspace_connection import ListStream
+    # Hold half a response across a cancellation, including an escaped newline.
+    script = r"""
+import json, os, sys
+nonce, sock, _ = json.loads(sys.stdin.readline())
+line = json.dumps([nonce, {'old': 'one\ntwo'}, None]) + '\n'
+os.write(1, line[:16].encode())
+sys.stdin.readline()
+os.write(1, line[16:].encode())
+nonce, sock, _ = json.loads(sys.stdin.readline())
+print(json.dumps([nonce, {'socket': sock}, None]), flush=True)
+"""
+    with subprocess.Popen([sys.executable, '-I', '-S', '-c', script],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        try:
+            stream = ListStream(process)
+            cancel = Event()
+
+            def tick():
+                if stream.buffer:
+                    cancel.set()
+
+            with pytest.raises(ConnectionAbortedError):
+                stream.read('pimux', None, 2, cancel, tick)
+            assert len(stream.buffer) == 16 and stream.pending
+            os.write(process.stdin.fileno(), b'\n')
+            assert stream.read('default', None, 2, None, None) == {'socket': 'default'}
+            assert not stream.buffer and stream.pending is None
+        finally:
+            process.terminate()
+
+
+@pytest.mark.parametrize('fault,expected', [
+    ("print('[1,2,3]')", ValueError),
+    ("print('[]\\n[]')", ValueError),
+    ("print('x'*1100000)", ValueError),
+    ("print('['*3000+']'*3000)", ValueError),
+    ("print('partial',end='')", ConnectionError),
+    ("import time;time.sleep(5)", TimeoutError),
+])
+def test_verified_list_stream_rejects_unbound_oversize_or_missing_frames(fault, expected):
+    from workspace_connection import ListStream
+    script = 'import sys; sys.stdin.readline(); ' + fault
+    with subprocess.Popen([sys.executable, '-I', '-S', '-c', script], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+        try:
+            with pytest.raises(expected):
+                ListStream(process).read('pimux', None, .5 if expected == TimeoutError else 3, None, None)
+        finally:
+            process.terminate()
+
+
+def test_interrupted_reader_startup_sends_the_remaining_bytes_once(monkeypatch):
+    from threading import Event
+    from workspace_connection import ListStream
+    script = r"""
+import json, sys
+assert sys.stdin.buffer.read(8192) == b'a' * 4096 + b'b' * 4096
+nonce, sock, _ = json.loads(sys.stdin.buffer.readline())
+print(json.dumps([nonce, {'socket': sock}, None]), flush=True)
+"""
+    with subprocess.Popen([sys.executable, '-I', '-S', '-c', script],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        try:
+            stream = ListStream(process, b'a' * 4096 + b'b' * 4096)
+            cancel = Event()
+            write = os.write
+
+            def partial(fd, data):
+                if fd == process.stdin.fileno():
+                    cancel.set()
+                    return write(fd, data[:4096])
+                return write(fd, data)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(os, 'write', partial)
+                with pytest.raises(ConnectionAbortedError):
+                    stream.read('pimux', None, 2, cancel, None)
+            assert stream.source == b'b' * 4096 and stream.pending is None
+            assert stream.read('default', None, 2, None, None) == {'socket': 'default'}
+            assert not stream.source
+        finally:
+            process.terminate()

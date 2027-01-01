@@ -19,6 +19,8 @@ Press `i` to review [SSH jumps, Tailscale and forwards](networking.md). Press `s
 
 The selected row stays in place. **Connecting to** includes any jump hosts and SSH authentication. Check the fingerprint with your administrator before accepting a new key. Animation pauses while OpenSSH needs an answer. **Reading sessions on** means SSH is connected and PiMux is waiting for the remote session list. Press `Ctrl-C` to cancel the connection.
 
+If the wait lasts about 300 ms, a [connection timeline](networking.md#read-the-connection-timeline) opens below the server. The moving tip marks the current step. Press `i` after login or click **Timing** to review it. With motion off, `i` still shows the result.
+
 The small mark by the title settles on its own. You can move, search or open a session immediately. Press `M` on Home or a server list to [change motion settings](troubleshooting.md#terminal-motion).
 
 ## Work on the Mac itself

@@ -95,6 +95,7 @@ def test_page_links_assets_and_search_targets(website):
         assert any("pimux ls --json" in row["text"] for row in entries)
         assert any("pimux motion off" in row["text"] for row in entries)
         assert any(("会话卡片" if code == "zh" else "session card") in row["title"] for row in entries)
+        assert any(("连接时间线" if code == "zh" else "connection timeline") in row["title"] for row in entries)
         links += [(prefix, row["url"]) for row in entries]
     for source, href in links:
         parsed = urlsplit(urljoin(ORIGIN + source, href))
@@ -137,12 +138,18 @@ def test_landing_installers_and_real_dashboard_previews(website):
                                   ("memory", "A100"), ("route", "gateway.example.com")):
                 svg = output / f"assets/{language}-{view}-{width}.svg"
                 text = "".join(ET.parse(svg).getroot().itertext())
+                words = " ".join(text.split())
                 assert content in text and str(Path.home()) not in text
                 if view == "servers":
                     assert text.count("●") == 2 and text.count("▌") == 1
                     assert "researcher" in text
                 if view == "sessions":
                     assert "/workspace/metrics" in text
+                    assert "1.16 s" in words
+                if view == "route":
+                    assert "1.16 s" in words and "940 ms" in words
+                    assert ("读取会话" if language == "zh" else "Read sessions") in words
+                    assert "━" in text and "›" in text
                 if view in ("sessions", "panes"):
                     assert "studio" not in text and text.count("▌") == 1
                     assert "Ctrl-a" in text  # Same PiMux workspace as the training example.

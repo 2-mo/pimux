@@ -74,6 +74,8 @@
 <text x="128" y="532" textLength="80" lengthAdjust="spacingAndGlyphs">断开连接</text>
 <text x="228" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">G</text>
 <text x="248" y="532" textLength="80" lengthAdjust="spacingAndGlyphs">多机对比</text>
+<text x="348" y="532" textLength="10" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">i</text>
+<text x="368" y="532" textLength="40" lengthAdjust="spacingAndGlyphs">耗时</text>
 <text x="28" y="557" textLength="20" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">↑↓</text>
 <text x="58" y="557" textLength="40" lengthAdjust="spacingAndGlyphs">选择</text>
 <text x="118" y="557" textLength="50" lengthAdjust="spacingAndGlyphs" fill="#ffaf5f">Enter</text>

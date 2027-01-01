@@ -894,3 +894,54 @@ def test_motion_progress_clips_wide_text_and_reflows_only_on_resize(monkeypatch,
     now += 2
     static(tmp_path)
     assert sink.getvalue() == 'Connecting to lab…\n'
+
+
+@pytest.mark.parametrize('mode', ['on', 'off', 'no-color'])
+def test_timing_paints_only_changed_rows_and_never_waits_for_a_frame(tmp_path, monkeypatch, mode):
+    import terminal_motion as motion
+    from connection_timing import Timeline
+    monkeypatch.setenv('PIMUX_LANGUAGE', 'en')
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    if mode == 'no-color':
+        monkeypatch.setenv('NO_COLOR', '1')
+        mode = 'auto'
+    now = 0.
+    monkeypatch.setattr(motion, 'time', SimpleNamespace(monotonic=lambda: now))
+    stream = io.StringIO()
+    term = Console(force_terminal=True, file=stream, width=80, height=24)
+    chart = Timeline(now)
+    status = motion.Progress(term, mode, 'lab', 'Connecting', 'Ctrl-C', timing=chart,
+                             backdrop=lambda *_: 'Home\n╭──╮\n▌ lab\n│SSH│\n╰──╯\n╭──╮\n other',
+                             next_action='Reading sessions')
+    assert '▌ lab' in stream.getvalue() and 'Timing' not in stream.getvalue()
+    stream.seek(0)
+    stream.truncate()
+    log = tmp_path / 'hop-0.log'
+    log.write_bytes(b'debug1: Connecting to fake\n')
+    now = .15
+    status(tmp_path)
+    assert 'Timing' not in stream.getvalue()
+    now = .4
+    status(tmp_path)
+    first = stream.getvalue()
+    assert chart.steps[-1] == ('tcp', .15)
+    if mode == 'on':
+        assert 'Timing' in first and 'TCP connect' in first and '▸' in first
+        assert '\033[6;1H\033[2K' in first and '\033[5;1H' not in first
+        assert '\033[2J' not in first and '\n' not in first
+    else:
+        assert not first
+    stream.seek(0)
+    stream.truncate()
+    now = .43
+    status(tmp_path)
+    assert not stream.getvalue()
+    now = .62
+    status(tmp_path)
+    assert 'TCP connect' in stream.getvalue() if mode == 'on' else not stream.getvalue()
+    term.width, term.height = 31, 7
+    now = .9
+    status(tmp_path, connected=True)
+    assert 'Reading sessions' in stream.getvalue()
+    assert 'Read sessions' in stream.getvalue() if mode == 'on' else 'Read sessions' not in stream.getvalue()
+    assert chart.ready == .9

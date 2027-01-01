@@ -12,6 +12,7 @@ from threading import Event
 import time
 
 from gpu_ui import console, edit_line, run_screen, tr
+from connection_timing import Timeline
 from host_latency import TIMING_TTL, probe
 from hosts import fetch_host, safe_text
 from server_list import Preferences, host_key, server_rows, session_rows
@@ -587,6 +588,9 @@ class Dashboard:
                 continue
             if isinstance(key, tuple) and len(key) == 3 and key[0] == ':action':
                 return self.dispatch_action(key[1], key[2])
+            if key == ':timing':
+                self.inspect_route()
+                return False
             if key == ':back':
                 if self.editing:
                     self.end_search(restore=True)
@@ -946,12 +950,18 @@ class Dashboard:
                 return
             if action == 'connect':
                 if tty:
+                    link.timing = Timeline(time.monotonic())
                     progress = motion.Progress(console, self.motion, safe_text(link.host['name']),
                                                tr('Connecting to', '正在连接'),
                                                tr('Ctrl-C cancels the connection', '按 Ctrl-C 取消连接'),
-                                               backdrop=self.render,
+                                               backdrop=self.render, timing=link.timing,
                                                next_action=tr('Reading sessions on', '正在读取会话'))
-                    tree = link.open(tty, progress=progress)
+                    try:
+                        tree = link.open(tty, progress=progress)
+                    except (OSError, ValueError, KeyboardInterrupt) as error:
+                        link.timing.finish(time.monotonic(), 'cancelled' if isinstance(error, KeyboardInterrupt) else 'failed')
+                        raise
+                    link.timing.finish(time.monotonic(), 'ok')
                 else:
                     tree = link.open()
                 self.snapshots.pop(hid, None)

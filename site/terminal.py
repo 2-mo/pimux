@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 import gpu_ui
 import home_ui
+from connection_timing import Timeline
 from theme import ThemeConsole
 import workspace_view
 from workspaces_ui import Dashboard
@@ -46,6 +47,12 @@ def sample(name):
     for hid in ("gpu-lab", "studio"):
         view.trees[hid] = dict(identity=["a" * 32, "researcher", 1001],
                                instance=["a" * 36, 123, 456], sessions=sessions if hid == "gpu-lab" else sessions[-1:])
+    # Illustrative times for the same fictional jump route on every screen.
+    timing = Timeline(0)
+    timing.steps = [("prepare", 0), ("jump", .04), ("kex", .47), ("auth", .65), ("sessions", .94)]
+    timing.ready = .94
+    timing.finish(1.16, "ok")
+    view.links["gpu-lab"].timing = timing
     if name == "servers":
         return view
     if name == "route":

@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import termios
+import tempfile
 import threading
 import time
 
@@ -49,12 +50,14 @@ def test_native_and_wrapped_invocations_disable_only_supported_cache_options(sel
         for key in ('PIMUX_SSH_LOG_DIR','PIMUX_SSH_WRAPPER','PIMUX_SSH_DEPTH'):
             monkeypatch.setenv(key,env[key])
         monkeypatch.setenv('PIMUX_INTERACTIVE_AUTH','1')
+        monkeypatch.setenv('PIMUX_SSH_PYTHON','/unrelated/python')
         monkeypatch.setattr(sys,'argv',['ssh','-o','AddKeysToAgent=yes','-G','fictional'])
         monkeypatch.setattr(ssh_hop.resource,'setrlimit',lambda *_:None)
         captured=[]
         monkeypatch.setattr(os,'execv',lambda binary,args:captured.append((binary,args)))
         ssh_hop.main()
         args=captured[0][1]
+        assert os.environ['PIMUX_SSH_PYTHON']==sys.executable
         assert args.index('AddKeysToAgent=no')<args.index('AddKeysToAgent=yes')
         assert ('UseKeychain=no' in args)==(platform=='darwin')
         assert 'BatchMode=no' in args
@@ -151,6 +154,7 @@ def test_connection_restores_terminal_before_the_next_host_without_outer_cli(sel
 
 
 def test_motion_waits_for_askpass_and_keeps_typed_input_private(tmp_path, monkeypatch):
+    from connection_timing import Timeline
     from theme import ThemeConsole
     from terminal_motion import Progress
     monkeypatch.setenv('TERM', 'xterm-256color')
@@ -161,7 +165,9 @@ def test_motion_waits_for_askpass_and_keeps_typed_input_private(tmp_path, monkey
     env = dict(os.environ, PIMUX_AUTH_TTY=tty, PIMUX_SSH_LOG_DIR=str(tmp_path), PIMUX_AUTH_SCREEN='1')
     stream = io.StringIO()
     term = ThemeConsole(file=stream, width=36, height=12, force_terminal=True, theme='dark')
-    status = Progress(term, 'on', 'lab', 'Connecting to', 'Ctrl-C', next_action='Reading sessions on')
+    timing = Timeline(time.monotonic() - 1)
+    status = Progress(term, 'on', 'lab', 'Connecting to', 'Ctrl-C', next_action='Reading sessions on',
+                      timing=timing)
     process = subprocess.Popen([sys.executable, '-I', '-S', str(helper), 'Passphrase:'],
                                env=env, stdout=subprocess.PIPE, start_new_session=True)
     try:
@@ -173,7 +179,7 @@ def test_motion_waits_for_askpass_and_keeps_typed_input_private(tmp_path, monkey
         before = stream.getvalue()
         status.due = 0
         status(tmp_path)
-        assert status.paused and stream.getvalue() == before
+        assert status.paused and timing.prompt and stream.getvalue() == before
         os.write(master, b'-test\r')
         assert process.communicate(timeout=4)[0] == b'fictional-test\n'
         assert process.returncode == 0 and termios.tcgetattr(slave) == mode
@@ -181,9 +187,31 @@ def test_motion_waits_for_askpass_and_keeps_typed_input_private(tmp_path, monkey
         assert b'fictional' not in os.read(master, 4096)
         status(tmp_path, connected=True)
         assert 'Reading sessions on' in stream.getvalue() and 'fictional' not in stream.getvalue()
+        assert 'fictional' not in repr(vars(timing))
     finally:
         if process.poll() is None:
             process.kill()
             process.wait()
         os.close(master)
         os.close(slave)
+
+
+def test_jump_program_keeps_a_literal_executable_path(monkeypatch):
+    import ssh_hop
+    private = '/tmp/pimux-test/ssh'
+    with tempfile.TemporaryDirectory(dir='/tmp', prefix='pimux-test-') as folder:
+        for name in ('install', 'My Files', 'foo;bar', 'with%token', "quote'"):
+            root = Path(folder) / name
+            root.mkdir()
+            program = root / 'ssh-hop'
+            monkeypatch.setattr(ssh_hop, '__file__', str(root / 'ssh_hop.py'))
+            assert ssh_hop.jump_program(private) == private
+            program.write_bytes(b'#!/bin/sh\nexit 1\n')
+            program.chmod(0o600)
+            assert ssh_hop.jump_program(private) == private
+            program.chmod(0o700)
+            assert ssh_hop.jump_program(private) == (str(program) if name == 'install' else private)
+        program = Path(folder) / 'ssh-hop'
+        program.symlink_to(Path(folder) / 'install/ssh-hop')
+        monkeypatch.setattr(ssh_hop, '__file__', str(Path(folder) / 'ssh_hop.py'))
+        assert ssh_hop.jump_program(private) == private

@@ -26,7 +26,7 @@ On Mac, run `pimux`. On Linux, press `b` in the local manager. Use `pimux hosts 
 | `Enter` | Connect or return to sessions. An empty list offers **New session**. |
 | `:` or `Ctrl-P` | Search actions in English or Chinese for the selected host, session or pane. |
 | `p` | Pin or unpin this host on this computer. |
-| `i` / `t` | Preview the configured route / time a direct TCP connection. |
+| `i` / `t` | Review connection timing and the SSH route / time a direct TCP connection. |
 | `g` / `G` | Check this host / compare connected hosts. |
 | `s` / `d` | On a connected host, switch tmux sockets / disconnect and leave jobs running. |
 | `r` | In the server list, reload SSH aliases and refresh the current connection. In a panel, refresh its contents. |

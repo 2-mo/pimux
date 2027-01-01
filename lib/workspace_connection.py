@@ -5,15 +5,17 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
 import shlex
 import signal
 import subprocess
 import sys
 import time
+import uuid
 
 import access_identity
-from access_transport import accepted_public_key, connection, terminal_state, verified_host_key
-from hosts import REMOTE_COMMAND, decode_snapshot, exchange, literal, safe_text, snapshot_request, strict_json
+from access_transport import accepted_public_key, connection, hop_launcher, terminal_state, verified_host_key
+from hosts import MAX_OUTPUT, REMOTE_COMMAND, decode_snapshot, exchange, literal, safe_text, snapshot_request, strict_json
 
 REMOTE = Path(__file__).with_name('remote_workspace.py')
 
@@ -56,22 +58,101 @@ def read_tree(data):
     return data
 
 
+class ListStream:
+    """One bounded, read-only request at a time on a verified master."""
+    def __init__(self, process, source=b''):
+        self.reader, self.writer = process.stdout, process.stdin
+        os.set_blocking(self.reader.fileno(), False)
+        os.set_blocking(self.writer.fileno(), False)
+        self.pending = None
+        self.buffer = bytearray()
+        self.source = source
+
+    def read(self, socket, identity, timeout, cancel, progress):
+        deadline = time.monotonic() + timeout
+        with selectors.DefaultSelector() as selector:
+            if self.source:
+                # Send the bundled code once, on demand. Retain any unsent
+                # suffix if an attachment interrupts the first refresh.
+                selector.register(self.writer, selectors.EVENT_WRITE)
+                while self.source:
+                    self._ready(selector, deadline, cancel, progress)
+                    sent = os.write(self.writer.fileno(), self.source)
+                    self.source = self.source[sent:]
+                selector.unregister(self.writer)
+            selector.register(self.reader, selectors.EVENT_READ)
+            # A cancelled background read may already be on the wire. Discard
+            # exactly that reply, even if the next request uses another socket.
+            if self.pending:
+                self._receive(selector, deadline, cancel, progress)
+            if cancel and cancel.is_set():
+                raise ConnectionAbortedError('Request cancelled')
+            nonce = uuid.uuid4().hex
+            request = (json.dumps([nonce, socket, identity]) + '\n').encode()
+            if len(request) > 4096 or os.write(self.writer.fileno(), request) != len(request):
+                raise ConnectionError('Could not send session list request')
+            self.pending = nonce
+            tree, error = self._receive(selector, deadline, cancel, progress)
+            if error is not None:
+                raise ValueError(safe_text(error) or 'Could not read sessions')
+            return tree
+
+    @staticmethod
+    def _ready(selector, deadline, cancel, progress):
+        while True:
+            if cancel and cancel.is_set():
+                raise ConnectionAbortedError('Request cancelled')
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Reading sessions timed out')
+            if progress:
+                progress()
+            if selector.select(min(.025, remaining)):
+                return
+
+    def _receive(self, selector, deadline, cancel, progress):
+        while True:
+            self._ready(selector, deadline, cancel, progress)
+            chunk = os.read(self.reader.fileno(), 65536)
+            if not chunk:
+                raise ConnectionError('Session channel closed. Check SSH and Python 3 on the server.')
+            self.buffer.extend(chunk)
+            if len(self.buffer) > MAX_OUTPUT:
+                raise ValueError('Session list output limit exceeded')
+            if b'\n' in chunk:
+                break
+        try:
+            reply = strict_json(self.buffer)
+        except (UnicodeError, ValueError, RecursionError) as error:
+            raise ValueError('Invalid session list response') from error
+        if (not isinstance(reply, list) or len(reply) != 3 or reply[0] != self.pending
+                or (reply[2] is not None and (reply[1] is not None or not literal(reply[2], 500)))):
+            raise ValueError('Mismatched session list response')
+        self.buffer.clear()
+        self.pending = None
+        return reply[1:]
+
+
 class Workspace:
     def __init__(self, host):
         self.host = host
         self.tmux_socket = host['socket']
         self.stack = ExitStack()
         self.process = None
+        self.lists = None
         self.identity = None
         self.peer_key = None
+        self.timing = None
 
     def open(self, tty=None, *, progress=None):
         self.close()
         try:
             with terminal_state(tty):
-                self._connect(tty, progress)
+                stream = self._connect(tty, progress)
                 if progress:
                     progress(self.root, connected=True)
+                # The first query fits in a verified channel's exec request.
+                # Waiting for stdin on a new SSH session adds a round trip.
                 tree = self.refresh(progress=progress)
                 node, user, uid = tree['identity']
                 if self.host['node_id'] not in (None, node):
@@ -82,6 +163,8 @@ class Workspace:
                         self.choice, {'node_id': node, 'account': {'name': user, 'uid': uid}}, self.key):
                     raise ValueError('Remote machine or account differs from the saved identity')
                 self.identity, self.peer_key = tree['identity'], self.key
+                # The master's reader stays idle through account verification.
+                self.lists = stream
                 return tree
         except BaseException:
             self.close()
@@ -99,8 +182,16 @@ class Workspace:
         end = start + (120 if tty else self.host['timeout'])
         # The pipe closes on parent exit, so even an abruptly closed dashboard
         # releases the master. This transport never acquires a remote terminal.
-        args = [argv[0], '-M', '-S', self.socket, *argv[1:-1], 'cat >/dev/null']
-        self.process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        # Keep the long-lived process title small and the first list fast.
+        # Only run the bundled reader after the entire source has arrived.
+        source = REMOTE.read_bytes()
+        loader = (f'import sys; data=sys.stdin.buffer.read({len(source)}); '
+                  f'len(data)=={len(source)} and exec(compile(data,"<pimux-lists>","exec"))')
+        remote = shlex.join(['python3', '-I', '-S', '-B', '-c', loader, '--lists'])
+        # Skip one shell at startup. The policy helper still supplies
+        # OpenSSH's argv[0] for every implicit ProxyJump client.
+        args = [*hop_launcher(), '-M', '-S', self.socket, *argv[1:-1], remote]
+        self.process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, env=env, start_new_session=True)
         while not os.path.exists(self.socket):
             if self.process.poll() is not None:
@@ -123,11 +214,14 @@ class Workspace:
         if self.choice and (not accepted_public_key(self.root, self.choice['key']['fingerprint'])
                             or access_identity.load(self.host) != self.choice):
             raise ValueError('The selected SSH identity changed')
+        return ListStream(self.process, source)
 
     def close(self):
+        self.lists = None
         self.tmux_socket = self.host['socket']
         if self.process is not None:
             self.process.stdin.close()
+            self.process.stdout.close()
             try:
                 self.process.wait(timeout=.5)
             except subprocess.TimeoutExpired:
@@ -148,13 +242,16 @@ class Workspace:
                 '-o', 'BatchMode=yes', '-o', 'EscapeChar=none', '-tt' if interactive else '-T',
                 '--', 'pimux-workspace', remote]
 
-    def _read(self, args, payload, cancel, progress=None):
+    def _trim_log(self):
         # Only the initial handshake is needed after the host has been bound.
         # Long-lived masters still log channel opens; keep their private log bounded.
         log = self.root / 'hop-0.log'
         if log.stat().st_size > 32768:
             with log.open('wb'):
                 pass
+
+    def _read(self, args, payload, cancel, progress=None):
+        self._trim_log()
         try:
             options = {'progress': lambda: progress(self.root)} if progress else {}
             code, out, err = asyncio.run(exchange(args, payload, self.host['timeout'] + 5, cancel=cancel, **options))
@@ -178,6 +275,12 @@ class Workspace:
         return data['capabilities']
 
     def run(self, operation, *, instance=None, target=None, cancel=None, progress=None, **values):
+        if operation == 'list' and self.lists:
+            if self.process.poll() is not None:
+                raise ConnectionError('Disconnected. Reconnect and check the session list.')
+            self._trim_log()
+            tick = (lambda: progress(self.root)) if progress else None
+            return self.lists.read(self.tmux_socket, self.identity, self.host['timeout'] + 5, cancel, tick)
         request = dict(operation=operation, socket=self.tmux_socket, identity=self.identity,
                        instance=instance, target=target, **values)
         remote = shlex.join(['python3', '-I', '-S', '-B', '-c', REMOTE.read_text(), json.dumps(request)])

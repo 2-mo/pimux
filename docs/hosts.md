@@ -43,6 +43,8 @@ A remote Linux account needs Python 3.10+ and a stable `/etc/machine-id`. Sessio
 
 Press `:` or `Ctrl-P` to search actions such as `gpu`, `jump` or `跳板`.
 
+To check a slow login, press `i` on the selected server or session. The [connection timeline](networking.md#read-the-connection-timeline) includes the first list. Return with `i` or `Esc`. Press `b` to switch servers without repeating login. Later list refreshes use a read-only channel on the same connection.
+
 ### Identify a project by its session card
 
 When two sessions both show `python`, check the working directory on the second line. It shows the program and path from the active pane. Long paths keep the project name at the end. Press `Enter` or click the name or path to attach. Click `▸` on the left or press `→` to choose a pane first. Clicks require terminal mouse reporting.

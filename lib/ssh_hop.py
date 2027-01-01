@@ -1,5 +1,5 @@
 # pimux-managed: enforce the same policy on every OpenSSH ProxyJump process.
-"""A private argv[0] wrapper is inherited by OpenSSH's implicit jump command."""
+"""OpenSSH inherits argv[0] for each implicit jump command."""
 import os
 from pathlib import Path
 import re
@@ -19,6 +19,17 @@ def credential_policy():
     return ['AddKeysToAgent=no'] + (['UseKeychain=no'] if sys.platform == 'darwin' else [])
 
 
+def jump_program(wrapper):
+    # A stable executable avoids starting a different shell script on every
+    # jump. OpenSSH interpolates argv[0] into a shell command. Keep using the
+    # private, safely named wrapper for e.g. installations under "My Files".
+    program = Path(__file__).with_name('ssh-hop')
+    if (re.fullmatch(r'/[a-zA-Z0-9_./-]+', str(program)) and not program.is_symlink()
+            and program.is_file() and os.access(program, os.X_OK)):
+        return str(program)
+    return wrapper
+
+
 def main():
     directory = Path(os.environ['PIMUX_SSH_LOG_DIR'])
     wrapper = os.environ['PIMUX_SSH_WRAPPER']
@@ -34,7 +45,8 @@ def main():
     # Bounds local diagnostics even if a peer induces verbose protocol messages.
     resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))
     os.environ['PIMUX_SSH_DEPTH'] = str(depth + 1)
-    args = [wrapper, '-E', str(log)]
+    os.environ['PIMUX_SSH_PYTHON'] = sys.executable
+    args = [jump_program(wrapper), '-E', str(log)]
     policy = [*credential_policy(), *POLICY]
     if os.environ.get('PIMUX_INTERACTIVE_AUTH') == '1':
         policy = ['BatchMode=no' if option == 'BatchMode=yes' else option for option in policy] + ['NumberOfPasswordPrompts=1']

@@ -1,0 +1,3 @@
+#!/bin/sh
+# pimux-managed: use the same isolated Python for implicit ProxyJump clients.
+exec "${PIMUX_SSH_PYTHON:?}" -I -S "${0%/*}/ssh_hop.py" "$@"
